@@ -9,6 +9,56 @@ import (
 	"time"
 )
 
+func TestFetchTaskRemovalBeforeBootLeavesReservationAvailable(t *testing.T) {
+	s := newDeviceAssignmentTestScheduler(t)
+	oldDB, oldStationDB, oldDevices := scheduler.db, station.db, slot.Device
+	oldTimeout := configure.FetchProgram.TimeoutCS
+	t.Cleanup(func() {
+		scheduler.db, station.db, slot.Device = oldDB, oldStationDB, oldDevices
+		configure.FetchProgram.TimeoutCS = oldTimeout
+	})
+	scheduler.db, station.db = s.db, s.db
+	configure.FetchProgram.TimeoutCS = 1
+
+	now := Now()
+	reservation := deviceAssignmentTestSchedule(now.Add(time.Hour).Unix())
+	reservation.CustomComID = "FetchProgramCS"
+	const stationSID = 333
+	reservation.Sid = uint(TuningSpaceCS)<<16 | stationSID
+	insertDeviceAssignmentTestSchedule(t, s, reservation)
+	job := deviceAssignmentTestJob(reservation)
+	job.ChLock = true
+	ta := &TaskArray{Job: map[uint64]*RecordingJob{job.ID: job}}
+	ta.Delete(job)
+	job.Exec(ta)
+
+	pending, err := s.GetRecordingSchedule(CurrentSlot, reservation.ID)
+	if err != nil || pending == nil || pending.Complete || !pending.Validate || job.deviceLocked {
+		t.Fatalf("removing a waiting task changed the pending reservation: schedule=%+v err=%v", pending, err)
+	}
+
+	// 起動時刻を迎えた同じ予約が、接続済みの模擬デバイスで取得を完了する。
+	dev := &RockDevice{ID: reservation.DeviceID, State: StateReady, CurrentService: reservation.Sid,
+		DeviceInfo: DeviceInfo{Events: 1}}
+	slot.Device = map[string]*RockDevice{dev.ID: dev}
+	if err := station.InsertStation(CurrentSlot, &TvStation{Sid: stationSID, Tsp: uint(TuningSpaceCS),
+		Name: "CS test station", FetchProgram: true}); err != nil {
+		t.Fatal(err)
+	}
+	pending.StartTime, pending.EndTime = Now().Unix(), Now().Add(30*time.Second).Unix()
+	if err := s.Update(CurrentSlot, pending); err != nil {
+		t.Fatal(err)
+	}
+	job = deviceAssignmentTestJob(pending)
+	ta.Job[job.ID] = job
+	job.Exec(ta)
+
+	finished, err := s.GetRecordingSchedule(CurrentSlot, reservation.ID)
+	if err != nil || finished == nil || !finished.Complete || !job.deviceLocked {
+		t.Fatalf("retried fetch did not complete: schedule=%+v err=%v", finished, err)
+	}
+}
+
 func TestFetchProgramTargets(t *testing.T) {
 	stations := map[uint]*TvStation{
 		131233: {Sid: 131233, Tsp: uint(TuningSpaceBS), No: 2, FetchProgram: true, Name: "BS星の港"},

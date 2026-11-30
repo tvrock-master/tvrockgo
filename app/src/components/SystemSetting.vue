@@ -2,101 +2,101 @@
 
   <v-tabs class="system-settings" v-model="tab" slider-color="settingsslider" slider-size="4" background-color="settings" vertical flat>
 
-    <v-tab>
+    <v-tab title="ストレージ情報">
       <v-icon left>
         mdi-harddisk
       </v-icon>
-      ストレージ情報
+      <span class="settings-tab-label">ストレージ情報</span>
     </v-tab>
 
     <v-divider></v-divider>
 
-    <v-tab>
+    <v-tab title="番組表">
       <v-icon left>
         mdi-table
       </v-icon>
-      番組表
+      <span class="settings-tab-label">番組表</span>
     </v-tab>
 
     <v-divider></v-divider>
 
-    <v-tab>
+    <v-tab title="デバイス">
       <v-icon left>
         mdi-console-network
       </v-icon>
-      デバイス
+      <span class="settings-tab-label">デバイス</span>
     </v-tab>
 
     <v-divider></v-divider>
 
-    <v-tab>
+    <v-tab title="サービス">
       <v-icon left>
         mdi-satellite-uplink
       </v-icon>
-      サービス
+      <span class="settings-tab-label">サービス</span>
     </v-tab>
 
     <v-divider></v-divider>
 
-    <v-tab>
+    <v-tab title="番組情報取得局">
       <v-icon left>
         mdi-download-network
       </v-icon>
-      番組情報取得局
+      <span class="settings-tab-label">番組情報取得局</span>
     </v-tab>
 
     <v-divider></v-divider>
 
-    <v-tab>
+    <v-tab href="#fetch-program-schedule" title="番組情報取得時刻">
       <v-icon left>
         mdi-clock-time-three-outline
       </v-icon>
-      番組情報取得時刻
+      <span class="settings-tab-label">番組情報取得時刻</span>
     </v-tab>
 
     <v-divider></v-divider>
 
-    <v-tab>
+    <v-tab title="録画設定">
       <v-icon left>
         mdi-disc-player
       </v-icon>
-      録画設定
+      <span class="settings-tab-label">録画設定</span>
     </v-tab>
 
     <v-divider></v-divider>
 
-    <v-tab v-if="powerManagerEnabled">
+    <v-tab v-if="powerManagerEnabled" title="電源管理">
       <v-icon left>
         mdi-power
       </v-icon>
-      電源管理
+      <span class="settings-tab-label">電源管理</span>
     </v-tab>
 
     <v-divider v-if="powerManagerEnabled"></v-divider>
 
-    <v-tab>
+    <v-tab title="録画ログ">
       <v-icon left>
-        mdi-text-box-outline
+        mdi-clipboard-text-outline
       </v-icon>
-      録画ログ
+      <span class="settings-tab-label">録画ログ</span>
     </v-tab>
 
     <v-divider></v-divider>
 
-    <v-tab href="#system-log">
+    <v-tab href="#system-log" title="システムログ">
       <v-icon left>
         mdi-text-box-outline
       </v-icon>
-      システムログ
+      <span class="settings-tab-label">システムログ</span>
     </v-tab>
 
     <v-divider></v-divider>
 
-    <v-tab>
+    <v-tab title="ログアウト">
       <v-icon left>
-        mdi-text-box-outline
+        mdi-logout
       </v-icon>
-      ログアウト
+      <span class="settings-tab-label">ログアウト</span>
     </v-tab>
 
     <v-divider></v-divider>
@@ -131,9 +131,13 @@
       </v-card>
     </v-tab-item>
 
-    <v-tab-item :transition="false">
+    <v-tab-item value="fetch-program-schedule" :transition="false">
       <v-card flat class="settings-page-card">
-        <FetchProgramScheduleTimeSetting :api="api"/>
+        <FetchProgramScheduleTimeSetting
+        :api="api"
+        :active="active && tab === 'fetch-program-schedule'"
+        :status-revision="fetchProgramStatusRevision"
+        />
       </v-card>
     </v-tab-item>
 
@@ -207,6 +211,8 @@
     },
 
     props: [
+        'active',
+        'fetchProgramStatusRevision',
         'options',
         'api',
         'configure',
@@ -261,6 +267,33 @@
 .system-settings ::v-deep > .v-tabs-bar .v-tabs-bar__content {
   height: max-content;
   min-height: 100%;
+}
+
+.system-settings ::v-deep > .v-tabs-bar .v-tab {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+@media (max-width: 959px) {
+  .system-settings ::v-deep > .v-tabs-bar .v-tab {
+    justify-content: center;
+    min-width: 48px;
+    padding-inline: 0;
+  }
+
+  .system-settings ::v-deep > .v-tabs-bar .v-icon--left {
+    margin-right: 0;
+  }
+
+  /* アイコン表示でもスクリーンリーダーにはタブ名を伝える。 */
+  .settings-tab-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .system-settings ::v-deep > .v-tabs-items {

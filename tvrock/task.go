@@ -656,14 +656,19 @@ func (p *RecordingJob) Exec(ta *TaskArray) {
 
 	// 番組情報取得へ移行
 	if p.BootType >= DeviceBootTypeFetchProgramTS && p.BootType <= DeviceBootTypeFetchProgramOS {
-		p.ExecFetchProgram(ta)
-		scheduler.DeleteCurrentRecording(p.DeviceID, p.ID)
-		if p.getStatus() == JobExit {
+		completed := p.ExecFetchProgram(ta)
+		if completed {
 			if err := scheduler.Complete(CurrentSlot, p.ID); err != nil {
-				log.Println("error: ", err)
+				log.Printf("error: 番組情報取得の完了を保存できません id:%d: %v", p.ID, err)
 			}
-			deviceController.Notify(ControllerUpdateSchedule, "")
 		}
+		if p.getStatus() < JobExit {
+			p.setStatus(JobExit)
+		}
+		if p.deviceLocked {
+			scheduler.DeleteCurrentRecording(p.DeviceID, p.ID)
+		}
+		deviceController.Notify(ControllerUpdateSchedule, "")
 		return
 	}
 
@@ -723,16 +728,28 @@ L:
 	// カスタムコマンド実行(後)
 	p.ExecCustomCommand(CustomCommandExecutionModeRecordStop)
 
-	scheduler.DeleteCurrentRecording(p.DeviceID, p.ID)
+	p.RLock()
+	deviceID := p.DeviceID
+	acquired := p.deviceLocked
+	exited := p.getStatus() == JobExit
+	completeRecording := exited && p.shouldComplete(Now())
+	p.RUnlock()
+
+	if completeRecording {
+		recordingDeviceID := ""
+		if acquired {
+			recordingDeviceID = deviceID
+		}
+		if err := scheduler.completeRecording(CurrentSlot, p.ID, recordingDeviceID); err != nil {
+			log.Printf("error: 録画完了の保存に失敗 id:%d device:%s: %v", p.ID, deviceID, err)
+		}
+	}
+
+	scheduler.DeleteCurrentRecording(deviceID, p.ID)
 	if ctx.Err() == nil {
 		serviceWorkers.start(func() { queueRecordingTSAnalysis(CurrentSlot, p.ID) })
 	}
-	if p.getStatus() == JobExit {
-		if p.shouldComplete(Now()) {
-			if err := scheduler.Complete(CurrentSlot, p.ID); err != nil {
-				log.Println("error: ", err)
-			}
-		}
+	if exited {
 		deviceController.Notify(ControllerUpdateSchedule, "")
 	}
 

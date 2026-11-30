@@ -507,7 +507,17 @@ func (p *Scheduler) addKeywordReserveSchedulesNoNotify(kr *KeywordReserve) (int,
 	}
 
 	if len(update) > 0 {
-		err := p.UpdateSchedules(CurrentSlot, update...)
+		err := p.updateReservationSchedules(CurrentSlot, update,
+			`UPDATE schedule SET deviceid=CASE WHEN complete=0 AND ?=0 THEN ? ELSE deviceid END,`+
+				`title=?,sid=?,eid=?,starttime=?,endtime=?,autoselect=?,customcomid=?,`+
+				`idletime=?,readytime=?,tailtime=?,watchonly=?,recordonly=?,shutdown=?,epgfollow=?,exitmode=? WHERE id=?`,
+			func(v *RecordingSchedule) []any {
+				v.NormalizeExitMode()
+				return []any{boolToInt(v.AutoSelect), v.DeviceID, v.Title, v.Sid, v.Eid, v.StartTime, v.EndTime,
+					boolToInt(v.AutoSelect), v.CustomComID, v.IdleTime, v.ReadyTime, v.TailTime,
+					boolToInt(v.WatchOnly), boolToInt(v.RecordOnly), boolToInt(v.ShutDown),
+					boolToInt(v.EpgFollow), v.ExitMode, v.ID}
+			})
 		if err != nil {
 			return 0, err
 		}

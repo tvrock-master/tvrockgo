@@ -77,12 +77,12 @@ const server = http.createServer(async (req, res) => {
 });
 const wss = new WebSocketServer({ server });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function capture(page, name, title, target) {
+async function capture(page, name, title, hover) {
   const highlights = {
     'tv-overview': '.toolbar-broadcast-types, .toolbar-dates', 'tv-calendar': '.v-picker',
     'tv-multi': '.toolbar-broadcast-types', 'tv-reserve': '.tt-program-actions', 'tv-captions': '.caption-history',
     'tv-schedule': '.recordingschedule-table tbody', 'tv-keyword': '.keywordreserve-row',
-    'tv-search': '.search-result-record-button', 'tv-power': '.power-manager-setting .row:first-child',
+    'tv-search': '.search-result-row:first-child .search-result-record-button', 'tv-power': '.power-manager-setting .row:first-child',
     'rb-controls': '#devices, .controls', 'rb-recording': '#state, #stop', 'rb-login': '#server, #login',
     'rb-viewer': '#viewer-device, #viewer-enabled', 'rb-playback-setting': '#viewer-device, #viewer-transport',
     'rb-playback': '#playback-device, #playback-file-list, #playback-panel', 'rb-timekeeper': '#timekeeper-toggle, #devices'
@@ -99,8 +99,10 @@ async function capture(page, name, title, target) {
       background: '#102c43', color: '#fff', font: '14px "Yu Gothic",sans-serif', zIndex: '10000', pointerEvents: 'none' });
     document.body.append(el);
   }, title);
-  await page.mouse.move(0, 0); await sleep(250);
-  await (target ? page.locator(target) : page).screenshot({ path: path.join(out, name + '.png'), animations: 'disabled' });
+  if (hover) await hover.hover();
+  else await page.mouse.move(0, 0);
+  await sleep(250);
+  await page.screenshot({ path: path.join(out, name + '.png'), animations: 'disabled' });
   console.log(name);
 }
 async function webImages(browser) {
@@ -126,9 +128,11 @@ async function webImages(browser) {
   });
   await sleep(500);
   await capture(page, 'tv-overview', '1　TIMETABLE：放送波・日時を選び、番組を予約');
-  await page.evaluate(() => { manualApp.$refs.timetable.dpmodal = true; });
+  await page.getByRole('button', { name: 'カレンダーから日付を選択' }).click();
+  await page.locator('.v-picker').waitFor();
   await capture(page, 'tv-calendar', '2　カレンダーから未来・過去の日付を指定');
-  await page.evaluate(() => { manualApp.$refs.timetable.dpmodal = false; manualApp.options.dispservice = 6; manualApp.$refs.timetable.setBroadcast(6); });
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.evaluate(() => { manualApp.options.dispservice = 6; manualApp.$refs.timetable.setBroadcast(6); });
   await sleep(400); await capture(page, 'tv-multi', '3　地上波・BSの再クリックでマルチ表示');
   await page.evaluate(() => { manualApp.options.dispservice = 4; manualApp.$refs.timetable.tvpWeekly(1); });
   await sleep(400); await capture(page, 'tv-weekly', '4　週間表示：同じ局の番組を日ごとに確認');
@@ -145,32 +149,27 @@ async function webImages(browser) {
   await currentCell.evaluate(el => el.click());
   await currentCell.evaluate(el => el.click()); await page.waitForSelector('.caption-history:visible');
   await capture(page, 'tv-captions', '6　現在・過去の番組で保存済み字幕を読む');
-  await page.evaluate(() => { manualApp.$refs.timetable.closeProgramWindows(); manualApp.maintab = 1; });
+  await page.evaluate(() => { manualApp.$refs.timetable.closeProgramWindows(); manualApp.maintab = manualApp.label.MAIN_TAB_SCHEDULE; });
   await capture(page, 'tv-schedule', '7　SCHEDULE：予約の日時・局・デバイスを確認');
-  await page.evaluate(() => { manualApp.maintab = 4; });
+  await page.evaluate(() => { manualApp.maintab = manualApp.label.MAIN_TAB_DEVICE; });
   await capture(page, 'tv-device', '8　DEVICE：録画中・起動中・OFFの状態を確認');
   await page.setViewportSize({ width: 1440, height: 620 });
-  await page.evaluate(() => { manualApp.maintab = 2; }); await sleep(300);
+  await page.evaluate(() => { manualApp.maintab = manualApp.label.MAIN_TAB_SEARCH; }); await sleep(300);
   await page.evaluate(() => {
     findManual('ProgramSearch').searchTitle = '雲の郵便局';
     manualApp.searchResults = [1, 2, 3].map((n) => ({ Sid: 2, Eid: 200 + n, Start: 1793962800 + n * 86400, End: 1793964600 + n * 86400,
       Title: '雲の郵便局', Subtitle: `第${n}話　空の便り`, ServiceName: '風待ち放送', DateW: `11/${6 + n} 21:00～21:30`, Content: '雲の上の町に届いた手紙をめぐる物語。' }));
   });
-  await capture(page, 'tv-search', '9　SEARCH：結果を確かめ「検索予約登録」');
-  await page.evaluate(() => { manualApp.maintab = 3; });
+  await capture(page, 'tv-search', '9　SEARCH：結果を確かめ「検索予約登録」', page.locator('.search-result-row').first());
+  await page.evaluate(() => { manualApp.maintab = manualApp.label.MAIN_TAB_KEYWORD; });
   await sleep(300); await capture(page, 'tv-keyword', '10　KEYWORD：検索条件と予約件数を確認');
   await page.setViewportSize({ width: 1440, height: 960 });
-  await page.evaluate(() => { manualApp.maintab = 0; manualApp.sidenavi = true; }); await sleep(350);
+  await page.evaluate(() => { manualApp.maintab = manualApp.label.MAIN_TAB_TIMETABLE; manualApp.sidenavi = true; }); await sleep(350);
   await page.getByRole('button', { name: '新番組', exact: true }).click();
   const newItem = page.locator('.program-item').filter({ hasText: '[新]' }).first();
-  await newItem.hover(); await sleep(650);
-  // Preserve the real hover action while taking this image.
-  await page.addStyleTag({ content: '.program-item:hover .program-actions { visibility:visible; max-height:24px; }' });
-  await newItem.evaluate(el => el.classList.add('manual-hover'));
-  await page.addStyleTag({ content: '.manual-hover .program-actions { visibility:visible; max-height:24px; margin-top:2px; }' });
-  await capture(page, 'tv-sidebar', '11　サイドナビゲーション：「新番組」から予約');
+  await capture(page, 'tv-sidebar', '11　サイドナビゲーション：「新番組」から予約', newItem);
   await page.setViewportSize({ width: 1440, height: 620 });
-  await page.evaluate(() => { manualApp.sidenavi = false; manualApp.maintab = 2; }); await sleep(250);
+  await page.evaluate(() => { manualApp.sidenavi = false; manualApp.maintab = manualApp.label.MAIN_TAB_SEARCH; }); await sleep(250);
   await page.evaluate(() => {
     findManual('ProgramSearch').searchTitle = '星あかり工房';
     findManual('SearchResults').archiveSearch = true;
@@ -179,16 +178,16 @@ async function webImages(browser) {
   });
   await capture(page, 'tv-archive', '12　過去番組検索：保存・移行した情報を探す');
   await page.setViewportSize({ width: 1440, height: 960 });
-  await page.evaluate(() => { manualApp.maintab = 5; }); await sleep(250);
-  for (const [tab, name, title] of [[1, 'tv-settings-guide', '13　SETTING → 番組表：表示を好みに合わせる'],
-    [2, 'tv-settings-device', '14　SETTING → デバイス：字幕と折りたたみの初期値'],
-    [7, 'tv-power', '15　SETTING → 電源管理：「一時停止」OFFでタイマー有効']]) {
-    await page.evaluate(tab => { findManual('SystemSetting').tab = tab; }, tab);
+  await page.evaluate(() => { manualApp.maintab = manualApp.label.MAIN_TAB_SETTING; }); await sleep(250);
+  for (const [tab, name, title] of [['番組表', 'tv-settings-guide', '13　SETTING → 番組表：表示を好みに合わせる'],
+    ['デバイス', 'tv-settings-device', '14　SETTING → デバイス：字幕と折りたたみの初期値'],
+    ['電源管理', 'tv-power', '15　SETTING → 電源管理：「一時停止」OFFでタイマー有効']]) {
+    await page.locator(`.system-settings .v-tab[title="${tab}"]`).click();
     await capture(page, name, title);
-    if (tab === 1) {
+    if (tab === '番組表') {
       await page.locator('.system-settings .v-window-item--active').evaluate(el => { el.scrollTop = el.scrollHeight; });
       await page.getByText('視聴予約ボタンを表示', { exact: true }).scrollIntoViewIfNeeded();
-      await capture(page, 'tv-settings-guide-more', '14　番組表設定の続き：表示方法・字幕・視聴予約ボタン');
+      await capture(page, 'tv-settings-guide-more', '14　番組表設定の続き：時間軸・字幕・ジャンル色');
     }
   }
   await page.close();

@@ -3,6 +3,53 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { WebSocketServer } = require('ws');
 const { Client } = require('../electron/client.cjs');
+const { Client: SharedClient } = require('../src/client.js');
+
+test('resume refreshes state on the current socket and replaces an unresponsive connection', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const sockets = [];
+  const requests = [];
+  const client = new SharedClient(() => {}, async url => {
+    const path = new URL(url).pathname;
+    requests.push(path);
+    return Response.json(path === '/dvs' || path === '/sch' ? [] : {});
+  }, () => {
+    const socket = new EventTarget();
+    socket.readyState = 1;
+    socket.sent = [];
+    socket.send = message => socket.sent.push(message);
+    socket.close = () => socket.dispatchEvent(new Event('close'));
+    sockets.push(socket);
+    return socket;
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const reply = socket => socket.dispatchEvent(new MessageEvent('message', {
+    data: 'ply:{"action":"state","devices":[]}',
+  }));
+  try {
+    await client.connect('http://localhost');
+    sockets[0].dispatchEvent(new Event('open'));
+    await settle();
+    requests.length = 0;
+    t.mock.timers.tick(6000);
+    client.resync();
+    client.resync();
+    reply(sockets[0]);
+    assert.deepEqual(requests.sort(), ['/pms', '/rst', '/sch', '/stl']);
+    assert.equal(sockets[0].sent.filter(message => message === 'REL:').length, 2);
+    t.mock.timers.tick(4000);
+    assert.equal(sockets[0].sent.filter(message => message === 'REL:').length, 2);
+    client.lastRefresh -= 20000;
+    t.mock.timers.tick(10000);
+    assert.equal(sockets[0].sent.filter(message => message === 'REL:').length, 3);
+    assert.equal(sockets.length, 1, 'healthy recovery preserves the socket');
+    t.mock.timers.tick(8000);
+    await settle();
+    assert.equal(sockets.length, 2, 'a socket without a state reply is replaced');
+  } finally {
+    client.close();
+  }
+});
 
 test('Authenticated HTTP bootstrap, WebSocket cookie forwarding, commands and disconnect handling', { timeout: 10000 }, async () => {
   const device = { ID: 'T1', RegistryCode: 'R1', State: 2, CurrentService: 1, CurrentProgram: { Title: '番組', Eid: 1 } };

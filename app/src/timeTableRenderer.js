@@ -37,6 +37,11 @@ const renderStationLogo = (sid, opt) => {
 const renderStationHeaders = (st, dt, opt, add) => {
   if (!st || st.length<1)
       return '';
+  const hourIcon = add < 0 ? 'mdi-menu-up' : 'mdi-menu-down';
+  const hourLabel = add < 0 ? '前の時間帯' : '次の時間帯';
+  const hourControl = '<div class="hstkn"><button type="button" class="tt-hour-nav" aria-label="' +
+    hourLabel + '" title="' + hourLabel + '" onclick="changeHours(' + add + ')"><span class="mdi ' +
+    hourIcon + '" aria-hidden="true"></span></button></div>';
   let h = '<div class="hstkp tt-grid-header" style="grid-template-columns:' + gridColumns(dt.Week ? label.WEEK : dt.ServiceList.length, opt) + '">';
   if (dt.Week) {
     let sid = st[0];
@@ -60,7 +65,7 @@ const renderStationHeaders = (st, dt, opt, add) => {
       let s = dt.Sta[sid];
       if (s) {
         if (n % Math.max(1, Number(opt.divider) || 1) === 0) {
-          h += '<div class="hstkn"><span class="mdi '+(add<0?"mdi-arrow-up":"mdi-arrow-down")+'" onclick="changeHours('+add+')" style="cursor:pointer"></span></div>';
+          h += hourControl;
         }
         h += '<div class="stb'+sid+'">' + renderStationLogo(sid, opt) + '<span class="tt-station-name" title="' + utility.htmlEscape(s.Name) + '">' + utility.htmlEscape(s.Name) + '</span>' +
         '<span class="mdi mdi-arrow-right-drop-circle" onclick="tvpWeekly('+sid+')" style="cursor:pointer"></span></div>';
@@ -68,7 +73,7 @@ const renderStationHeaders = (st, dt, opt, add) => {
       n++;
     }
   }
-  h += '<div class="hstkn"><span class="mdi '+(add<0?"mdi-arrow-up":"mdi-arrow-down")+'" onclick="changeHours('+add+')" style="cursor:pointer"></span></div>';
+  h += hourControl;
   h += '</div>';
   return h;
 }
@@ -121,7 +126,8 @@ const renderProgramGrid = (minuteGrid, startDate, minuteCount, stationCount, opt
     const hour = (startDate.getHours() + Math.floor(row / minutesPerHour)) % 24;
     const displayHour = options.twentyEight && hour < 4 ? hour + 24 : hour;
     const timeCell = gridColumn => '<div data-grid-key="time_' + (startDate.getTime() + row * 60000) + '_' + gridColumn + '" class="hstk' + hour + '" style="grid-column:' + gridColumn +
-      ';grid-row:' + (row + 1) + ' / span ' + Math.min(minutesPerHour, minuteCount - row) + '">' + displayHour + '</div>';
+      ';grid-row:' + (row + 1) + ' / span ' + Math.min(minutesPerHour, minuteCount - row) +
+      '"><span class="tt-hour-label">' + displayHour + '</span></div>';
     for (let columnIndex = 0; columnIndex < stationCount; columnIndex += timeColumnInterval) {
       html += timeCell(columnIndex + Math.floor(columnIndex / timeColumnInterval) + 1);
     }

@@ -71,8 +71,9 @@ test('weekday masks survive search, reservation editing, re-search and reset', a
   keyword.saveReserve(item);
   for (let i = 0; i < 20; i++) await Promise.resolve();
   assert.equal(requests.at(-1)[1].week, 65, 'detail edits are saved as a mask');
-  keyword.changeValidate(item);
-  for (let i = 0; i < 20; i++) await Promise.resolve();
+  keyword.keywordReserves = [item];
+  await keyword.changeValidate(item.id, true);
+  assert.equal(requests.at(-1)[1].validate, true, 'enabling the reservation does not require confirmation');
   assert.equal(requests.at(-1)[1].week, 65, 'toggling validity preserves weekdays');
 
   const app = load('App.vue');

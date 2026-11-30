@@ -91,6 +91,94 @@ func TestDeviceAssignmentUpdatesPendingTaskAfterWatchingReservation(t *testing.T
 	assertDeviceAssignment(t, s, hotel.ID, "REC02")
 }
 
+func TestCompletedRecordingSurvivesStaleReservationUpdates(t *testing.T) {
+	setupSchedulerAssistTest(t)
+	configure.RecordingDevice.Assist = false
+	configure.RecordingDevice.OrderTS = []string{"SUB01"}
+	s := newDeviceAssignmentTestScheduler(t)
+	oldStore := tvprogram
+	tvprogram = *s.tvp
+	t.Cleanup(func() { tvprogram = oldStore })
+
+	reservation := deviceAssignmentTestSchedule(Now().Add(2 * time.Hour).Unix())
+	reservation.EpgFollow = true
+	insertDeviceAssignmentTestSchedule(t, s, reservation)
+	stale, err := s.GetRecordingSchedule(CurrentSlot, reservation.ID)
+	if err != nil || stale == nil {
+		t.Fatalf("read pending reservation: %v, %v", stale, err)
+	}
+
+	const filename = "recording.ts"
+	if err := s.FileNameEx(CurrentSlot, reservation.ID, filename); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddErrors(CurrentSlot, reservation.ID, 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.completeRecording(CurrentSlot, reservation.ID, "REC02"); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(stage, title string, end int64) {
+		t.Helper()
+		got, err := s.GetRecordingSchedule(CurrentSlot, reservation.ID)
+		if err != nil || got == nil {
+			t.Fatalf("%s: read recording: %v, %v", stage, got, err)
+		}
+		if !got.Complete || got.DeviceID != "REC02" || got.FileName != filename || got.Errors != 3 {
+			t.Fatalf("%s: completion=%t device=%s filename=%q errors=%d",
+				stage, got.Complete, got.DeviceID, got.FileName, got.Errors)
+		}
+		if got.Title != title || got.EndTime != end {
+			t.Fatalf("%s: title=%q end=%d, want title=%q end=%d", stage, got.Title, got.EndTime, title, end)
+		}
+	}
+
+	program := &TvProgram{Sid: stale.Sid, Eid: stale.Eid, Start: stale.StartTime,
+		End: stale.EndTime + 60, Title: "EPG update"}
+	if err := tvprogram.Insert(CurrentSlot, program); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EpgFollow([]*RecordingSchedule{stale}); err != nil {
+		t.Fatal(err)
+	}
+	check("EPG follow", program.Title, program.End)
+
+	if _, err := s.ScheduleUpdateAndOrder([]*RecordingSchedule{stale}); err != nil {
+		t.Fatal(err)
+	}
+	if stale.DeviceID != "SUB01" {
+		t.Fatalf("test did not attempt a new assignment: device=%s", stale.DeviceID)
+	}
+	check("device assignment", program.Title, program.End)
+
+	stale.Title = "manual update"
+	if err := s.Update(CurrentSlot, stale); err != nil {
+		t.Fatal(err)
+	}
+	check("manual edit", stale.Title, program.End)
+}
+
+func TestCompleteRecordingKeepsDisabledReservationIncomplete(t *testing.T) {
+	s := newDeviceAssignmentTestScheduler(t)
+	reservation := deviceAssignmentTestSchedule(Now().Add(-time.Hour).Unix())
+	insertDeviceAssignmentTestSchedule(t, s, reservation)
+	reservation.Validate = false
+	if err := s.Update(CurrentSlot, reservation); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.completeRecording(CurrentSlot, reservation.ID, "REC02"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetRecordingSchedule(CurrentSlot, reservation.ID)
+	if err != nil || got == nil {
+		t.Fatalf("read disabled reservation: %v, %v", got, err)
+	}
+	if got.Validate || got.Complete || got.DeviceID != "REC01" {
+		t.Fatalf("disabled reservation was changed: %+v", got)
+	}
+}
+
 func TestDeviceAssignmentDoesNotMoveStartedTasks(t *testing.T) {
 	for _, status := range []ScheduleJobCom{JobBoot, JobStreamChange, JobRecordStart, JobRecordStop, JobExit, JobForceExit} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {

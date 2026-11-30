@@ -20,8 +20,11 @@ class Client {
   }
   close() {
     this.generation++;
+    this.active = false;
+    this.connecting = false;
     clearTimeout(this.retry);
     clearInterval(this.refresh);
+    clearTimeout(this.socketTimeout);
     clearInterval(this.guideRefresh);
     this.guideAbort?.abort();
     this.abort?.abort();
@@ -42,6 +45,8 @@ class Client {
     const base = serverURL(value);
     this.close();
     this.base = base;
+    this.active = true;
+    this.connecting = true;
     this.devices.clear();
     this.stationList = [];
     this.emit('programs', {});
@@ -58,6 +63,7 @@ class Client {
       if (generation !== this.generation) return;
       if (response.status === 401 || (response.url && new URL(response.url).pathname.endsWith('/login')) ||
           (response.ok && response.headers.get('content-type')?.includes('text/html'))) {
+        this.connecting = false;
         this.emit('status', { connected: false, message: 'ログインが必要です。設定の「ログイン」を押してください。' });
         return;
       }
@@ -77,8 +83,14 @@ class Client {
         return;
       }
       this.socket = socket;
+      this.socketTimeout = setTimeout(() => {
+        if (generation === this.generation) void this.connect(this.base);
+      }, 8000);
       socket.addEventListener('open', () => {
         if (generation !== this.generation) return;
+        clearTimeout(this.socketTimeout);
+        this.socketTimeout = null;
+        this.connecting = false;
         this.connected = true;
         this.emit('status', { connected: true, message: '接続済み' });
         socket.send('REL:');
@@ -86,6 +98,12 @@ class Client {
         this.schedules(generation);
         this.loadPowerManager(generation);
         this.updateCaptionTarget();
+        this.lastSync = this.lastRefresh = Date.now();
+        this.refresh = setInterval(() => {
+          const now = Date.now();
+          if (now - this.lastRefresh >= 20000) this.resync();
+          this.lastRefresh = now;
+        }, 10000);
       });
       socket.addEventListener('message', event => {
         if (generation !== this.generation) return;
@@ -96,7 +114,10 @@ class Client {
         if (text.startsWith('ply:')) {
           try {
             const message=JSON.parse(text.slice(4));
-            if (message.action==='state') this.applyPlaybackDevices(message.devices);
+            if (message.action==='state') {
+              this.confirmDeviceState();
+              this.applyPlaybackDevices(message.devices);
+            }
             if (message.action==='devices') this.playbackDefinitions=message.devices;
             if (message.action==='caption') this.captionFeed.receivePlayback(message);
             if (message.error) this.emit('notice',message.error);
@@ -110,6 +131,7 @@ class Client {
           try {
             const device = JSON.parse(text.slice(4));
             if (typeof device.ID !== 'string') return;
+            this.confirmDeviceState();
             const previous=this.devices.get(device.ID);
             this.devices.set(device.ID, device);
             this.publish();
@@ -131,6 +153,36 @@ class Client {
     } catch (error) {
       this.reconnect(generation, '接続できません: ' + error.message);
     } finally { clearTimeout(timeout); }
+  }
+  resync() {
+    if (!this.active || this.connecting) return;
+    if (!this.connected || this.socket?.readyState !== 1) {
+      void this.connect(this.base);
+      return;
+    }
+    if (Date.now() - this.lastSync < 5000) return;
+    this.lastSync = Date.now();
+    // performance.now() can stop advancing during OS sleep.
+    this.guideAbort?.abort();
+    this.guideBusy = null;
+    this.clock.reset();
+    this.requestDeviceState();
+    this.schedules(this.generation);
+    this.loadPowerManager(this.generation);
+    this.stations(this.generation);
+  }
+  requestDeviceState() {
+    if (!this.connected || this.socket?.readyState !== 1 || this.socketTimeout !== null) return;
+    const generation = this.generation;
+    this.socketTimeout = setTimeout(() => {
+      if (generation === this.generation) void this.connect(this.base);
+    }, 8000);
+    this.socket.send('REL:');
+  }
+  confirmDeviceState() {
+    if (!this.connected) return;
+    clearTimeout(this.socketTimeout);
+    this.socketTimeout = null;
   }
   async schedules(generation) {
     const requestID = this.scheduleRequestID = (this.scheduleRequestID || 0) + 1;
@@ -324,7 +376,9 @@ class Client {
   reconnect(generation, message) {
     if (generation !== this.generation) return;
     this.connected = false;
+    this.connecting = false;
     this.captionFeed.reset();
+    clearTimeout(this.socketTimeout);
     clearInterval(this.refresh);
     clearInterval(this.guideRefresh);
     clearTimeout(this.retry);

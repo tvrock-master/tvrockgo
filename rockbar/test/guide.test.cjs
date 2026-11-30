@@ -72,6 +72,7 @@ test('browser guide opens a new tab at the current server including proxy prefix
   const window = { open: (...args) => opened.push(args), addEventListener() {} };
   vm.runInNewContext(fs.readFileSync(require.resolve('../src/browser.js'), 'utf8'), {
     window, location: { origin: 'https://example.test', pathname: '/tv/static/rockbar/index.html' },
+    document: { addEventListener() {} },
     rockbarClient: { Client: class {} },
   });
   assert.deepEqual(await window.rockbar.guide().then(value => JSON.parse(JSON.stringify(value))), { ok: true });

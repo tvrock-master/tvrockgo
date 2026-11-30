@@ -48,11 +48,15 @@
     },
   };
   window.addEventListener('focus', () => {
-    if (initialized && (loginRequested || !client.connected)) {
+    if (initialized && loginRequested) {
       loginRequested = false;
       connect(base);
-    }
+    } else client.resync();
   });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) client.resync();
+  });
+  window.addEventListener('online', () => client.resync());
   window.addEventListener('pagehide', () => client.close());
   window.addEventListener('pageshow', event => { if (event.persisted) connect(base); });
 })();

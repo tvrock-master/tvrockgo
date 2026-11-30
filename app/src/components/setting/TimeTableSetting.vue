@@ -76,7 +76,7 @@
         <v-col cols="3">
           <v-slider
           v-model="divider"
-          :max="12"
+          :max="30"
           :min="1"
           :label="divider+'局毎'"
           @change="changeDivider"

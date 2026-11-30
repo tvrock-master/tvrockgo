@@ -950,14 +950,35 @@ func APIUpdateFetchProgramScheduleSetting(c *gin.Context) {
 }
 
 func APIUpdateFetchProgramScheduleImmediately(c *gin.Context) {
-	if err := scheduler.AddFetchProgramSchedulesImmediately(Now()); err != nil {
+	ids, err := scheduler.AddFetchProgramSchedulesImmediately(Now())
+	if err != nil {
 		c.HTML(http.StatusInternalServerError, templateError500, gin.H{})
 		log.Println("error:", err)
 		return
 	}
 
 	addResponseHeader(c)
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "ids": ids})
+}
+
+func APIGetImmediateFetchProgramStatus(c *gin.Context) {
+	var query struct {
+		IDs []uint64 `form:"id"`
+	}
+	if err := c.ShouldBindQuery(&query); err != nil || len(query.IDs) > len(fetchProgramScheduleTargets) {
+		c.HTML(http.StatusBadRequest, templateError403, gin.H{})
+		return
+	}
+
+	status, err := scheduler.fetchProgramStatus(query.IDs, Now())
+	if err != nil {
+		c.HTML(http.StatusInternalServerError, templateError500, gin.H{})
+		log.Println("error:", err)
+		return
+	}
+
+	addResponseHeader(c)
+	c.JSON(http.StatusOK, status)
 }
 
 func APIGetConfigure(c *gin.Context) {

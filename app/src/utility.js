@@ -77,19 +77,19 @@ const uxtmtomdhmj = (uxtm, te) => {
   hour + ':' + min);
 }
 
-const uxtmtomdh = (uxtm, org, te) => {
+const timetableDateTimeParts = (uxtm, org, te) => {
   let d = new Date(uxtm * label.MSEC);
   let h = d.getHours();
   if (te && h < 4) {
     d.setHours(-4);
     h += 24;
   }
-  return (org.getFullYear() != d.getFullYear() ? d.getFullYear() + '/' : '') +
-  (d.getMonth() + 1) +
-  '/' + d.getDate() +
-  '<small>(' +
-  label.WEEKW[d.getDay()] +
-  ')</small> ' + h + ':00';
+  const year = org.getFullYear() !== d.getFullYear() ? d.getFullYear() + '/' : '';
+  return {
+    date: year + (d.getMonth() + 1) + '/' + d.getDate(),
+    weekday: label.WEEKW[d.getDay()],
+    time: h + ':00',
+  };
 }
 
 const uxtmtomd = (uxtm, te) => {
@@ -115,7 +115,7 @@ const uxtmtohm = (uxtm, te) => {
   return h + ':' + min;
 }
 
-const uxtmtoymdhmj = (uxtm, te) => {
+const programDateTimeParts = (uxtm, te) => {
   let d = new Date(uxtm * label.MSEC);
   let hour = d.getHours();
   if (te && hour < 4) {
@@ -130,9 +130,13 @@ const uxtmtoymdhmj = (uxtm, te) => {
   let month = d.getMonth() + 1;
   let day = d.getDate();
   let min = ('0' + d.getMinutes()).slice(-2);
-  return year+(month + '月' + day + '日(' +
-  label.WEEKW[d.getDay()] + ')　' +
-  hour + ':' + min);
+  return { date: year + month + '月' + day + '日(' + label.WEEKW[d.getDay()] + ')',
+    time: hour + ':' + min };
+}
+
+const uxtmtoymdhmj = (uxtm, te) => {
+  const { date, time } = programDateTimeParts(uxtm, te);
+  return date + '　' + time;
 }
 
 const tmtoux = (t) => {
@@ -268,8 +272,9 @@ module.exports = {
     stripBoundaryMarks: stripBoundaryMarks,
     extractUnifiedTitle: extractUnifiedTitle,
     uxtmtoymdhmj: uxtmtoymdhmj,
+    programDateTimeParts: programDateTimeParts,
     uxtmtomdhmj: uxtmtomdhmj,
-    uxtmtomdh: uxtmtomdh,
+    timetableDateTimeParts: timetableDateTimeParts,
     uxtmtomd: uxtmtomd,
     tmtoux: tmtoux,
     uxtmtohm: uxtmtohm,

@@ -12,31 +12,38 @@
     <v-row dense class="timetable-toolbar">
 
       <v-col cols="12" lg="3" class="d-flex flex-row toolbar-group toolbar-date-hours">
-        <v-card class="pa-0 ma-0" flat>
-          <v-card-text class="text-h5 px-0 mx-0 py-0 ma-0 text--darken2">
-            <p class="toolbar-current-date" v-html="tvpdate"></p>
-          </v-card-text>
-        </v-card>
-        <v-btn class="chgh-btn" density="compact" @click="changeHours(0)" icon="">
-          <v-icon>
-            mdi-home
-          </v-icon>
-        </v-btn>
-        <v-btn class="chgh-btn" density="compact" @click="changeHours(-1)" icon="">
-          <v-icon>
-            mdi-chevron-double-up
-          </v-icon>
-        </v-btn>
-        <v-btn class="chgh-btn" density="compact" @click="changeHours(1)" icon="">
-          <v-icon>
-            mdi-chevron-double-down
-          </v-icon>
-        </v-btn>
-        <v-btn class="chgh-btn" density="compact" aria-label="カレンダーから日付を選択" title="カレンダーから日付を選択" @click="dpmodal = true; tmpdate=dpdate" icon="">
-          <v-icon>
-            mdi-calendar-month
-          </v-icon>
-        </v-btn>
+        <p
+          v-if="toolbarDateTime"
+          class="toolbar-current-date"
+          :title="toolbarDateTime.date + '(' + toolbarDateTime.weekday + ') ' + toolbarDateTime.time + '〜'"
+        >
+          <span class="toolbar-stamp-date">
+            {{ toolbarDateTime.date }} <span class="toolbar-stamp-weekday">({{ toolbarDateTime.weekday }})</span>
+          </span>
+          <span class="toolbar-stamp-time">{{ toolbarDateTime.time }}<span class="toolbar-stamp-tail">〜</span></span>
+        </p>
+        <div class="toolbar-time-actions">
+          <v-btn class="chgh-btn" density="compact" @click="changeHours(0)" icon="">
+            <v-icon>
+              mdi-home
+            </v-icon>
+          </v-btn>
+          <v-btn class="chgh-btn" density="compact" @click="changeHours(-1)" icon="">
+            <v-icon>
+              mdi-chevron-double-up
+            </v-icon>
+          </v-btn>
+          <v-btn class="chgh-btn" density="compact" @click="changeHours(1)" icon="">
+            <v-icon>
+              mdi-chevron-double-down
+            </v-icon>
+          </v-btn>
+          <v-btn class="chgh-btn" density="compact" aria-label="カレンダーから日付を選択" title="カレンダーから日付を選択" @click="openDatePicker" icon="">
+            <v-icon>
+              mdi-calendar-month
+            </v-icon>
+          </v-btn>
+        </div>
 
       </v-col>
 
@@ -106,6 +113,7 @@
           v-model="page"
           :length="maxPage"
           :total-visible="8"
+          color="transparent"
           @input="changePage">
           </v-pagination>
         </div>
@@ -187,17 +195,17 @@
           </v-btn>
         </v-btn-toggle>
 
-        <v-btn icon aria-label="カレンダーから日付を選択" title="カレンダーから日付を選択" @click="dpmodal = true; tmpdate=dpdate">
+        <v-btn icon aria-label="カレンダーから日付を選択" title="カレンダーから日付を選択" @click="openDatePicker">
           <v-icon>mdi-calendar-month</v-icon>
         </v-btn>
 
 
  </v-card>
         <v-dialog ref="dialog" v-model="dpmodal" persistent width="300px">
-          <v-date-picker v-model="dpdate" locale="jp" :day-format="dt => new Date(dt).getDate()" scrollable>
+          <v-date-picker v-model="calendarDate" locale="ja-jp" :day-format="dt => Number(dt.slice(-2))" scrollable>
             <div class="flex-grow-1"></div>
-            <v-btn text color="primary" @click="dpmodal = false; dpdate=tmpdate">Cancel</v-btn>
-            <v-btn text color="primary" @click="datePicker">OK</v-btn>
+            <v-btn text color="primary" @click="closeDatePicker">Cancel</v-btn>
+            <v-btn text color="primary" :disabled="!calendarDate" @click="datePicker">OK</v-btn>
           </v-date-picker>
         </v-dialog>
 </div>
@@ -211,6 +219,15 @@
   import { timeTableGenres } from '../timeTableGenreColors';
 
   import { createMinuteGrid, fillMinuteGrid, renderStationHeaders, renderProgramGrid, getNextProgramTransitionDelay, patchTimeTableHtml, getPixelsPerMinute, getServiceDisplayCount } from '../timeTableRenderer';
+
+  const formatPickerDate = date => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') +
+    '-' + String(date.getDate()).padStart(2, '0');
+
+  const timeOnBroadcastDate = (date, options) => {
+    const hour = options.current.getHours();
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate(),
+      options.twentyEight && hour < 4 ? hour + 24 : hour);
+  };
 
   export default {
     name: 'TimeTable',
@@ -238,7 +255,7 @@
           clickedProgramKey: '',
           programClickStage: '',
           content: '',
-          tvpdate: '',
+          toolbarDateTime: null,
           bcast: ``+this.options.broadcast,
           page: 1,
           maxPage: 0,
@@ -256,12 +273,8 @@
             return new Date(d.getFullYear(),d.getMonth(),d.getDate(),0,0);
           })(),
 
-          dpdate: (() => {
-            let d = utility.now();
-            return d.getFullYear() + '-' + (d.getMonth()+1) + '-' + d.getDate();
-          })(),
-
-          tmpdate: null,
+          dpdate: formatPickerDate(utility.now()),
+          calendarDate: null,
 
           nextRefresh: null,
           programs: {},
@@ -272,6 +285,7 @@
           observedScrollBody: null,
           serviceDisplayWidth: 0,
           renderedStart: null,
+          renderedEnd: null,
           renderedPixelsPerMinute: 4,
           renderedHeaderDay: null,
           virtualStart: null,
@@ -305,9 +319,12 @@
         }
         return style;
       },
+      dateGroupStart() {
+        const selectedDate = new Date(this.dpdate + 'T00:00:00');
+        return selectedDate < this.dateorg ? selectedDate : this.dateorg;
+      },
       dateGroups() {
-        const selectedDate = new Date(this.dpdate);
-        const date = new Date(selectedDate < this.dateorg ? selectedDate : this.dateorg);
+        const date = new Date(this.dateGroupStart);
         const groups = [];
         for (let i = 0; i <= 7; i++) {
           groups.push({
@@ -355,6 +372,14 @@
     },
 
     methods: {
+      updateToolbarDateTime(timestamp) {
+        const next = utility.timetableDateTimeParts(timestamp, utility.now(), this.options.twentyEight);
+        const current = this.toolbarDateTime;
+        if (!current || next.date !== current.date || next.time !== current.time) {
+          this.toolbarDateTime = next;
+        }
+      },
+
       displayServiceCount() {
         return getServiceDisplayCount(this.options, this.serviceDisplayWidth);
       },
@@ -367,6 +392,13 @@
         const grid = this.$el.querySelector('#gst .tt-program-grid');
         if (!grid) return 0;
         return grid.getBoundingClientRect().top + body.scrollTop - body.getBoundingClientRect().top - body.clientTop;
+      },
+
+      viewportOutsideProgramRange(body) {
+        if (!body || !body.clientHeight || this.renderedStart === null) return false;
+        const top = body.scrollTop - this.programGridTop(body);
+        const height = (this.renderedEnd - this.renderedStart) * this.renderedPixelsPerMinute / 60;
+        return top < -1 || top + body.clientHeight > height + 1;
       },
 
       onTimeTableScroll() {
@@ -405,35 +437,39 @@
         }
       },
 
-      checkProgramScroll() {
+      checkProgramScroll(retrying = false) {
         const tt = this.timetable;
         const body = this.programScrollElement();
-        if (!tt || this.resetProgramScrollOnRender || !body || !body.clientHeight || !this.$el.getClientRects().length ||
-            this.renderedStart !== tt.Start) return;
+        if (!tt || this.resetProgramScrollOnRender || !body || !body.clientHeight || !this.$el.getClientRects().length) return;
+        if (this.programRenderDeferred && this.viewportOutsideProgramRange(body)) this.queueProgramRender();
+        if (this.renderedStart !== tt.Start || this.renderedEnd !== tt.End) return;
         const top = body.scrollTop - this.programGridTop(body);
         const pixelsPerMinute = this.renderedPixelsPerMinute || getPixelsPerMinute(this.options);
         const visible = tt.Start + top * (60 / pixelsPerMinute);
-        this.tvpdate = utility.uxtmtomdh(visible, utility.now(), this.options.twentyEight) + '~';
+        this.updateToolbarDateTime(visible);
         const current = new Date(Math.floor(visible / 3600) * 3600000);
         if (tt.Week && this.renderedHeaderDay !== current.toDateString()) this.queueProgramRender();
         if (this.options.current.getTime() !== current.getTime()) this.$emit('timechange', current);
         this.hoursSel = this.tvszone().indexOf(current.getHours());
         const date = new Date(current.getFullYear(), current.getMonth(), current.getDate());
         if (this.options.twentyEight && current.getHours() < 4) date.setDate(date.getDate() - 1);
-        this.dpdate = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') +
-          '-' + String(date.getDate()).padStart(2, '0');
+        this.dpdate = formatPickerDate(date);
         const days = Math.round((date - this.dateorg) / 86400000);
         this.dateSel = days < 0 ? 0 : days <= 7 ? days : -1;
         if (this.extendingPrograms || Date.now() < this.extensionRetryAfter) return;
         // スクロールバーで遠くへ移動した場合は、その時刻を直接取得する。
         if (visible < tt.Start - 14400 || visible > tt.End + 14400) {
           this.pendingProgramTime = visible;
-          this.requestRedrawWithProgramScrollReset({ ...this.options, current }, true);
+          this.requestRedrawWithProgramScrollReset({ ...this.options, current }, true, false, () => {
+            this.retryProgramScroll(retrying);
+          });
           return;
         }
         const height = (tt.End - tt.Start) * pixelsPerMinute / 60;
         const margin = Math.min(720, Math.max(240, body.clientHeight));
-        const direction = top < margin ? -1 : top + body.clientHeight > height - margin ? 1 : 0;
+        const bottom = top + body.clientHeight;
+        const direction = top >= 0 && bottom > height ? 1 :
+          top < margin ? -1 : bottom > height - margin ? 1 : 0;
         if (!direction) return;
         // 読み込み完了による再判定で、破棄済みの前後範囲を往復取得しない。
         // 表示位置または領域の高さが変わった時だけ、先読み済み範囲をリセットする。
@@ -456,10 +492,20 @@
             const index = requestedRanges.indexOf(rangeKey);
             if (index >= 0) requestedRanges.splice(index, 1);
           }
-          // 失敗時や競合時はスクロール操作で再試行できる。
-          this.extensionRetryAfter = applied ? 0 : Date.now() + 500;
           if (applied) this.$nextTick(this.onTimeTableScroll);
+          else this.retryProgramScroll(retrying);
         } });
+      },
+
+      retryProgramScroll(retrying) {
+        if (this._isBeingDestroyed || this._isDestroyed) return;
+        this.extensionRetryAfter = Date.now() + 500;
+        if (retrying || this._programScrollRetry) return;
+        this._programScrollRetry = setTimeout(() => {
+          this._programScrollRetry = null;
+          this.extensionRetryAfter = 0;
+          this.checkProgramScroll(true);
+        }, 500);
       },
 
       queueProgramRender() {
@@ -568,7 +614,10 @@
         }
       },
 
-      requestRedrawWithProgramScrollReset(opt, preserveVirtualStart = false, preserveRange = false) {
+      requestRedrawWithProgramScrollReset(opt, preserveVirtualStart = false, preserveRange = false, onFailure) {
+        clearTimeout(this._programScrollRetry);
+        this._programScrollRetry = null;
+        this.extensionRetryAfter = 0;
         this.resetProgramScrollOnRender = true;
         this.pendingRedrawTimetable = this.timetable;
         this.closeProgramWindows();
@@ -576,16 +625,27 @@
         if (!preserveVirtualStart) this.pendingProgramTime = null;
         this.prefetchAnchor = null;
         this.prefetchedRanges = [];
-        this.$emit('redrawtt', opt, preserveRange);
+        const done = applied => {
+          if (this._redrawDone !== done || applied || this._isBeingDestroyed || this._isDestroyed) return;
+          this.resetProgramScrollOnRender = false;
+          this.pendingRedrawTimetable = null;
+          this.preserveVirtualStartOnRender = false;
+          this.pendingProgramTime = null;
+          if (onFailure) onFailure();
+        };
+        this._redrawDone = done;
+        this.$emit('redrawtt', opt, preserveRange, done);
       },
 
       renderProgram(tt) {
+        const body = this.$el && this.programScrollElement();
         // 操作中はデータの受信を続け、描画要求だけを一つにまとめて保留する。
-        if (!this.resetProgramScrollOnRender && (this.popupHtml || this.expandedProgramCell || this.captionProgram)) {
+        // 表示範囲から外れたときは、新しい番組を描画してスクロールを続けられるようにする。
+        if (!this.resetProgramScrollOnRender && (this.popupHtml || this.expandedProgramCell || this.captionProgram) &&
+            !this.viewportOutsideProgramRange(body)) {
           this.programRenderDeferred = true;
           return;
         }
-        const body = this.$el && this.programScrollElement();
         // 非表示タブは座標を測れない。再表示後に旧縮尺の座標から時刻を引き継ぐ。
         if (body && body.clientWidth === 0) {
           this.renderOnShow = true;
@@ -611,8 +671,9 @@
           this.stationHeaderContent = '';
           this.programs = Object.freeze({});
           this.maxPage = 0;
-          this.tvpdate = '';
+          this.toolbarDateTime = null;
           this.renderedStart = null;
+          this.renderedEnd = null;
           this.virtualStart = null;
           return;
         }
@@ -663,8 +724,9 @@
         this.programs = Object.freeze(programs);
         this.stationHeaderContent = rsu;
         this.content = rp + rsd;
-        this.tvpdate = utility.uxtmtomdh(displayedTime, utility.now(), opt.twentyEight) + '~';
+        this.updateToolbarDateTime(displayedTime);
         this.renderedStart = tt.Start;
+        this.renderedEnd = tt.End;
         this.renderedPixelsPerMinute = pixelsPerMinute;
         this.resetProgramScrollOnRender = false;
         this.pendingRedrawTimetable = null;
@@ -698,32 +760,41 @@
       },
 
       changeDate(v) {
-        if (v == undefined || v == null) {
-          this.dateSel = 0;
-          v = 0;
-        }
-        let opt = this.options;
-        let d = new Date(this.dateorg);
-        let dd = new Date(this.dpdate);
-        let oldsel = this.dateSel;
-        if (dd < this.dateorg) {
-          d = new Date(dd);
-        }
-        opt.current = new Date(d.getFullYear(),d.getMonth(),d.getDate()+v,opt.current.getHours(),0);
-        this.dpdate = d.getFullYear()+'-'+(d.getMonth()+1)+'-'+(d.getDate()+v-oldsel);
+        const opt = this.options;
+        const index = v ?? 0;
+        // 過去にスクロールして広がった日付ボタンの範囲を、移動後も維持する。
+        this.dateorg = this.dateGroupStart;
+        const date = new Date(this.dateorg);
+        date.setDate(date.getDate() + index);
+        opt.current = timeOnBroadcastDate(date, opt);
+        this.dpdate = formatPickerDate(date);
+        this.dateSel = index;
         this.requestRedrawWithProgramScrollReset(opt);
         utility.log("change date "+opt.current.toLocaleString('ja-JP'));
       },
 
+      openDatePicker() {
+        // 番組表のスクロールや再描画が現在日付を更新しても、選択中の日付は保持する。
+        this.calendarDate = this.dpdate;
+        this.dpmodal = true;
+      },
+
+      closeDatePicker() {
+        this.dpmodal = false;
+        this.calendarDate = null;
+      },
+
       datePicker() {
-        let opt = this.options;
-        let d = new Date(this.dpdate);
-        opt.current = new Date(d.getFullYear(),d.getMonth(),d.getDate(),opt.current.getHours(),0);
-        this.dateorg = new Date(d.getFullYear(),d.getMonth(),d.getDate(),0,0);
+        const date = new Date(this.calendarDate + 'T00:00:00');
+        if (Number.isNaN(date.getTime())) return;
+        const opt = this.options;
+        opt.current = timeOnBroadcastDate(date, opt);
+        this.dateorg = date;
+        this.dpdate = this.calendarDate;
         this.dateSel = 0;
         this.befHour = 99;
         this.requestRedrawWithProgramScrollReset(opt);
-        this.dpmodal = false;
+        this.closeDatePicker();
       },
 
       changeHours(v) {
@@ -735,7 +806,7 @@
             d.setDate(d.getDate()-1);
           }
           this.dateorg  = new Date(d.getFullYear(),d.getMonth(),d.getDate(),0,0);
-          this.dpdate = d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+          this.dpdate = formatPickerDate(d);
           this.dateSel = 0;
           this.befHour = 99;
         } else {
@@ -761,7 +832,6 @@
         }
         this.hoursSel = hs;
         this.befHour = v === 0 ? 99 : this.befHour;
-//        this.dpdate = (new Date(opt.current.getFullYear(),opt.current.getMonth(),opt.current.getDate()+v,0,0)).toISOString().substr(0, 10);
 
         this.requestRedrawWithProgramScrollReset(opt);
       },
@@ -1174,6 +1244,7 @@
         if (window[name] === this[name]) delete window[name];
       }
       clearTimeout(this.nextRefresh);
+      clearTimeout(this._programScrollRetry);
       if (this.programScrollFrame !== null) cancelAnimationFrame(this.programScrollFrame);
       window.removeEventListener('scroll', this.onTimeTableScroll, true);
       window.removeEventListener('scrollend', this.onTimeTableScrollEnd, true);
@@ -1224,10 +1295,6 @@
     max-width: none;
     align-items: center;
     white-space: nowrap;
-  }
-
-  .tt-side-toolbar .toolbar-date-hours p {
-    margin-bottom: 0;
   }
 
   .tt-side-toolbar .toolbar-pagination {
@@ -1307,8 +1374,75 @@
     border: thin solid #CCCCCC;
   }
 
-  .chgh-btn {
-    border: thin solid #CCCCCC;
+  .tt-toolbar {
+    --tt-button-top: #fafbfc;
+    --tt-button-bottom: #e9edf0;
+    --tt-button-text: #36414b;
+    --tt-button-border: #c8cfd6;
+    --tt-button-active-top: #dce4eb;
+    --tt-button-active-bottom: #ccd7e0;
+    --tt-button-active-text: #263847;
+  }
+
+  .tt-toolbar .v-btn.theme--dark,
+  .pagination-wrap ::v-deep .v-pagination.theme--dark {
+    --tt-button-top: #35414d;
+    --tt-button-bottom: #2a343e;
+    --tt-button-text: #d7e0e8;
+    --tt-button-border: #4c5b69;
+    --tt-button-active-top: #4a5c6d;
+    --tt-button-active-bottom: #3f5061;
+    --tt-button-active-text: #f1f5f9;
+  }
+
+  .tt-toolbar .chgh-btn,
+  .pagination-wrap ::v-deep :is(.v-pagination__item, .v-pagination__navigation) {
+    border: thin solid var(--tt-button-border);
+  }
+
+  .tt-toolbar .chgh-btn.v-btn,
+  .tt-toolbar .toolbar-toggle.v-btn-toggle > .v-btn.v-btn,
+  .pagination-wrap ::v-deep .v-pagination :is(.v-pagination__item, .v-pagination__navigation) {
+    background-image: linear-gradient(180deg, var(--tt-button-top), var(--tt-button-bottom));
+    border-color: var(--tt-button-border) !important;
+    color: var(--tt-button-text);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.16);
+  }
+
+  .pagination-wrap ::v-deep .v-pagination__navigation .v-icon {
+    color: inherit;
+  }
+
+  .pagination-wrap ::v-deep .v-pagination :is(.v-pagination__item, .v-pagination__navigation):not(:disabled, .v-pagination__item--active):hover {
+    background-image: linear-gradient(180deg, var(--tt-button-top), var(--tt-button-active-top));
+  }
+
+  .tt-toolbar .toolbar-toggle.v-btn-toggle > .v-btn.v-btn--active,
+  .pagination-wrap ::v-deep .v-pagination .v-pagination__item--active {
+    background-image: linear-gradient(180deg, var(--tt-button-active-top), var(--tt-button-active-bottom));
+    color: var(--tt-button-active-text);
+    box-shadow: inset 0 1px 2px rgba(29, 44, 58, 0.12);
+  }
+
+  .tt-toolbar .toolbar-toggle > .v-btn--active::before {
+    opacity: 0;
+  }
+
+  .tt-toolbar .toolbar-toggle > .v-btn--active:hover::before {
+    opacity: 0.07;
+  }
+
+  .tt-toolbar .toolbar-toggle > .v-btn--active .text-caption,
+  .tt-toolbar .toolbar-toggle > .v-btn--active .broadcast-label,
+  .pagination-wrap ::v-deep .v-pagination__item--active {
+    font-weight: 700;
+  }
+
+  .tt-toolbar .chgh-btn:focus-visible,
+  .tt-toolbar .toolbar-toggle > .v-btn:focus-visible,
+  .pagination-wrap ::v-deep :is(.v-pagination__item, .v-pagination__navigation):focus-visible {
+    outline: 2px solid var(--app-link, #566f85);
+    outline-offset: -3px;
   }
 
   .toolbar-group {
@@ -1325,8 +1459,72 @@
   }
 
   .toolbar-current-date {
+    --tt-stamp-ink: #4f616e;
+    --tt-stamp-muted: #596b79;
+    --tt-stamp-edge: #c9d2da;
+    --tt-stamp-top: #fafbfd;
+    --tt-stamp-bottom: #edf1f4;
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 9px;
+    height: 36px;
+    padding: 0 9px;
     margin-bottom: 0;
+    border: 1px solid var(--tt-stamp-edge);
+    border-radius: 4px;
+    background: linear-gradient(180deg, var(--tt-stamp-top), var(--tt-stamp-bottom));
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.16);
+    color: var(--tt-stamp-ink);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+
+  .tt-main-card.theme--dark .toolbar-current-date {
+    --tt-stamp-ink: #c6d2dd;
+    --tt-stamp-muted: #bdcad6;
+    --tt-stamp-edge: #4c5b69;
+    --tt-stamp-top: #313d48;
+    --tt-stamp-bottom: #26313b;
+  }
+
+  .toolbar-stamp-date {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    color: var(--tt-stamp-muted);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .toolbar-stamp-weekday {
+    font-size: 11px;
+  }
+
+  .toolbar-stamp-time {
+    padding-left: 8px;
+    border-left: 1px solid var(--tt-stamp-edge);
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.015em;
+  }
+
+  .toolbar-stamp-tail {
+    display: inline-block;
+    padding-left: 2px;
+    color: var(--tt-stamp-muted);
+    font-size: 11px;
+    font-weight: 500;
+    vertical-align: 0.16em;
+  }
+
+  .toolbar-time-actions {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
   }
 
   .toolbar-toggle {
@@ -1424,13 +1622,14 @@
       padding: 0 6px;
     }
 
-    .toolbar-current-date {
-      font-size: 1rem;
-      line-height: 1.4;
+    .tt-side-toolbar,
+    .toolbar-date-hours {
+      flex-wrap: wrap;
     }
 
-    .toolbar-current-date ::v-deep small {
-      display: none;
+    .tt-side-toolbar .toolbar-date-hours {
+      flex-shrink: 1;
+      max-width: 100%;
     }
 
     .tt-toolbar:not(.tt-side-toolbar) {
@@ -1473,6 +1672,21 @@
       flex: 1 1 auto;
     }
 
+  }
+
+  @media (max-width: 480px) {
+    .toolbar-stamp-date {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .toolbar-stamp-time {
+      padding-left: 0;
+      border-left: 0;
+    }
   }
 
   .tt-program-popup p.ptt a {

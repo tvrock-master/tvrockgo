@@ -838,7 +838,7 @@ func SockDeviceTerminal(g *gin.Context) {
 
 					deviceController.Notify(ControllerSendDevice, dev.RegistryCode)
 
-					log.Printf("debug: デバイスの選局を受信 %s channel:%d, tsp:%d sid:%d", dev.ID, channel, dev.CurrentService>>16, dev.CurrentService&0xffff)
+					log.Printf("info: デバイスの選局を受信 %s channel:%d, tsp:%d sid:%d", dev.ID, channel, dev.CurrentService>>16, dev.CurrentService&0xffff)
 
 				// 録画ファイル名変更
 				case OnDevMsgRenameFile:
@@ -930,7 +930,11 @@ L:
 				break L
 			}
 
-			log.Printf("debug: Send %s, %s", com.ID, com.Command)
+			if com.Command == "StreamChange" {
+				log.Printf("info: デバイスへ選局要求を送信 device:%s target:%s", com.ID, com.Message)
+			} else {
+				log.Printf("debug: Send %s, %s", com.ID, com.Command)
+			}
 		}
 	}
 }

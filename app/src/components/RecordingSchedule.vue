@@ -1,7 +1,12 @@
 <template>
 
   <div class="recordingschedule">
-  <v-simple-table class="recordingschedule-table" dense fixed-header>
+  <v-simple-table
+    class="recordingschedule-table"
+    :class="{ 'recordingschedule-table--fits': scheduleTableFits }"
+    dense
+    fixed-header
+  >
     <template v-slot:default>
       <thead>
         <tr class="recordingschedule-head">
@@ -23,7 +28,7 @@
           <th class="text-left">
             Detail
           </th>
-          <th class="text-left">
+          <th class="text-left recordingschedule-action">
             Action
           </th>
         </tr>
@@ -47,11 +52,15 @@
               <nav v-if="scheduleOverflow" class="recordingschedule-group-nav" :aria-label="groupByDevice ? '他のデバイスへ移動' : '他の日付へ移動'">
                 <v-btn v-for="group in scheduleGroups" :key="group.key"
                   class="recordingschedule-group-jump" x-small outlined
+                  :class="{ 'recordingschedule-date-jump': !groupByDevice }"
                   :disabled="group.key === scheduleGroup(item)"
                   :aria-current="group.key === scheduleGroup(item) ? 'true' : null"
                   :title="group.label" :aria-label="group.label + (group.key === scheduleGroup(item) ? '（表示中）' : 'へ移動')"
                   @click.stop="scrollToScheduleGroup(group.key)">
-                  <span class="recordingschedule-group-jump-label">{{ group.label }}</span>
+                  <span class="recordingschedule-group-jump-label"
+                    :class="{ 'recordingschedule-group-jump-full': !groupByDevice }">{{ group.label }}</span>
+                  <span v-if="!groupByDevice" class="recordingschedule-group-jump-label recordingschedule-group-jump-short"
+                    aria-hidden="true">{{ group.shortLabel }}</span>
                 </v-btn>
               </nav>
             </div>
@@ -64,15 +73,12 @@
           @click="selectReserve(item)"
         >
           <td @click.stop>
-            <v-switch
-            :input-value="item.validate"
-            :label="label.DEBUG ? String(item.id)+':'+String(item.searchid) : ''"
-            class="recordingschedule-switch ma-0 pa-0"
-            dense
-            hide-details
-            @change="changeRecord(item.id)"
-            >
-            </v-switch>
+            <ReservationSwitch
+              :value="item.validate"
+              :label="label.DEBUG ? String(item.id)+':'+String(item.searchid) : ''"
+              aria-label="録画予約を有効にする"
+              :request-change="validate => changeRecord(item.id, validate)"
+            />
           </td>
           <td class="recordingschedule-text" :title="item.DateMD + ' ' + item.DateHM"><span v-if="groupByDevice">{{ item.DateMD }} </span>{{ item.DateHM }}</td>
           <td class="recordingschedule-text" :title="item.ServiceName">{{ item.ServiceName }}</td>
@@ -89,7 +95,7 @@
               詳細
             </v-btn>
           </td>
-          <td>
+          <td class="recordingschedule-action">
             <v-btn
               v-if="isRecording(item)"
               color="error"
@@ -285,6 +291,7 @@
   import utility from '../utility.js';
   import axios from 'axios';
   import ConfirmDialog from './ConfirmDialog.vue';
+  import ReservationSwitch from './ReservationSwitch.vue';
 
   const fetchProgramCustomID = [
     "FetchProgramTS",
@@ -298,6 +305,7 @@
 
     components: {
       ConfirmDialog,
+      ReservationSwitch,
     },
 
     props: [
@@ -349,9 +357,12 @@
         const groups = new Map();
         for (const item of this.activeSchedule) {
           const key = this.scheduleGroup(item);
-          if (!groups.has(key)) groups.set(key, {
+          if (groups.has(key)) continue;
+          const label = this.groupByDevice ? (item.deviceid || 'デバイス未割り当て') : (item.DateMD || '');
+          groups.set(key, {
             key,
-            label: this.groupByDevice ? (item.deviceid || 'デバイス未割り当て') : item.DateMD,
+            label,
+            shortLabel: this.groupByDevice ? label : label.replace(/^(\d+)月(\d+)日.*$/, '$1/$2'),
           });
         }
         return Array.from(groups.values());
@@ -384,6 +395,11 @@
         const container = this.$el && this.$el.querySelector('.v-data-table__wrapper');
         this.scheduleOverflow = !!(container && container.clientHeight > 0 &&
           container.scrollHeight > container.clientHeight + 1);
+        const table = container && container.querySelector('table');
+        // ジャンプボタンのスクロール幅を除き、表自体が収まるかを判定する。
+        this.scheduleTableFits = !!(table && container.clientWidth > 0 &&
+          table.offsetWidth <= container.clientWidth);
+        if (this.scheduleTableFits && container.scrollLeft !== 0) container.scrollLeft = 0;
       },
 
       scheduleGroup(item) {
@@ -424,7 +440,7 @@
         if (this.isRecording(item)) {
           return item.watchonly && !item.recordonly ? 'recordingschedule-watch' : 'recordingschedule-recording';
         }
-        return item.validate ? (item.complete ? 'recordingschedule-comp' : '') : 'recordingschedule-off';
+        return item.validate ? (item.complete ? 'recordingschedule-comp' : 'table-stripe-row') : 'recordingschedule-off';
       },
 
       async updateRecordingStatus() {
@@ -535,21 +551,28 @@
         });
       },
 
-      // サービスのon/off
-      changeRecord(id) {
-        let sch = this.schedule;
-        for (let i = 0; i < sch.length; i++) {
-          if (id == sch[i].id) {
-            let val = this.schedule[i];
-            val.validate = !val.validate;
-            axios.put(this.api.schedule, JSON.stringify(val)).then(res => {
-              utility.log(res.status);
-              // API updateを行った時点でwsから通知が来て再描画
-            }).catch(err => {
-              utility.err(`request schedule error: ${err}`);
-            });
-            break;
-          }
+      async changeRecord(id, validate) {
+        let item = this.schedule.find(entry => entry.id === id);
+        if (!item || !!item.validate === validate) return;
+        if (!validate) {
+          const dialog = this.$refs.confirmDialog;
+          if (dialog.visible) return;
+          const confirmed = await dialog.open({
+            title: '録画予約の無効化',
+            message: `「${item.title || 'この番組'}」の予約を無効にしますか？`,
+            okText: '無効にする',
+          });
+          if (!confirmed) return;
+          item = this.schedule.find(entry => entry.id === id);
+          if (!item || !item.validate) return;
+        }
+
+        try {
+          const res = await axios.put(this.api.schedule, JSON.stringify({ ...item, validate }));
+          this.$set(item, 'validate', validate);
+          utility.log(res.status);
+        } catch (err) {
+          utility.err(`request schedule error: ${err}`);
         }
       },
 
@@ -570,6 +593,7 @@
           savingID: null,
           splitMD: null,
           scheduleOverflow: false,
+          scheduleTableFits: false,
         }
     },
 
@@ -613,6 +637,11 @@
 .recordingschedule-table ::v-deep .v-data-table__wrapper {
   max-height: calc(100vh - 64px);
   overflow-y: auto;
+  overscroll-behavior-x: none;
+}
+
+.recordingschedule-table--fits ::v-deep .v-data-table__wrapper {
+  overflow-x: hidden;
 }
 
 .recordingschedule-head {
@@ -644,15 +673,6 @@
   padding-top: 2px;
   padding-bottom: 2px;
   line-height: 1.25;
-}
-
-.recordingschedule-switch {
-  min-height: 28px;
-}
-
-.recordingschedule-switch ::v-deep .v-input__control,
-.recordingschedule-switch ::v-deep .v-input__slot {
-  min-height: 28px;
 }
 
 .recordingschedule-off {
@@ -777,21 +797,52 @@
   min-width: 0;
   gap: 4px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   padding: 2px 0;
   scrollbar-width: thin;
 }
 
 .recordingschedule-group-jump {
+  --schedule-jump-top: #fafbfc;
+  --schedule-jump-bottom: #e9edf0;
+  --schedule-jump-border: #ccd4da;
+  --schedule-jump-text: #3a4d5a;
+  --schedule-jump-current: #f1f3f5;
+  --schedule-jump-current-text: #7b8792;
   flex: 0 0 auto;
   max-width: 180px;
+  font-variant-numeric: tabular-nums;
+}
+
+.recordingschedule-group-jump.theme--dark {
+  --schedule-jump-top: #35414d;
+  --schedule-jump-bottom: #2a343e;
+  --schedule-jump-border: #485766;
+  --schedule-jump-text: #d7e0e8;
+  --schedule-jump-current: #252e37;
+  --schedule-jump-current-text: #94a3b1;
 }
 
 .recordingschedule-group-jump:first-child {
   margin-left: auto;
 }
 
-.recordingschedule-group-jump.v-btn--disabled {
-  background-color: var(--app-surface-soft, rgba(128, 128, 128, 0.12)) !important;
+.recordingschedule-group-jump.v-btn:not(.v-btn--disabled) {
+  background-image: linear-gradient(180deg, var(--schedule-jump-top), var(--schedule-jump-bottom));
+  border-color: var(--schedule-jump-border);
+  color: var(--schedule-jump-text);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.15);
+}
+
+.recordingschedule-group-jump.v-btn.v-btn--disabled {
+  background-color: var(--schedule-jump-current) !important;
+  border-color: transparent;
+  color: var(--schedule-jump-current-text) !important;
+}
+
+.recordingschedule-group-jump:focus-visible {
+  outline: 2px solid var(--app-link, #566f85);
+  outline-offset: -2px;
 }
 
 .recordingschedule-group-jump-label {
@@ -801,7 +852,23 @@
   white-space: nowrap;
 }
 
+.recordingschedule-group-jump-short {
+  display: none;
+}
+
 @media (max-width: 1263px) {
+  .recordingschedule-group-jump-full {
+    display: none;
+  }
+
+  .recordingschedule-group-jump-short {
+    display: inline;
+  }
+
+  .recordingschedule-date-jump.v-btn.v-size--x-small {
+    padding-inline: 6px;
+  }
+
   .recordingschedule-table ::v-deep table {
     table-layout: fixed;
     min-width: 640px;
@@ -820,6 +887,7 @@
   .recordingschedule-table ::v-deep th:nth-child(3),
   .recordingschedule-table ::v-deep th:nth-child(5) { width: 12%; }
   .recordingschedule-table ::v-deep th:nth-child(6) { width: 112px; }
-  .recordingschedule-table ::v-deep th:nth-child(7) { width: 64px; }
+  .recordingschedule-table .recordingschedule-action { padding-inline: 8px; }
+  .recordingschedule-table th.recordingschedule-action { width: 96px; }
 }
 </style>

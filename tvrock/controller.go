@@ -33,6 +33,7 @@ const (
 	ControllerComRequest     = "REQ:"
 	ControllerCommand        = "COM:"
 	ControllerComRemoteWatch = "WAT:"
+	ControllerComPlayback    = "PLY:"
 
 	ControllerComRecordStart = "RecordStart"
 	ControllerComRecordStop  = "RecordStop"
@@ -157,15 +158,6 @@ func (p *DeviceController) SockControllerHandler(g *gin.Context) {
 			if mt == websocket.TextMessage && len(msg) >= 4 {
 				com := string(msg[:4])
 				switch com {
-				case "PLY:":
-					if isRockbar {
-						playback.command(uid, watchPeer(g.Request.RemoteAddr), msg[4:])
-					}
-				case ControllerComRemoteWatch:
-					if strings.HasPrefix(g.Request.Header.Get("User-Agent"), "TvRockRockbar/") {
-						remoteWatching.command(uid, watchPeer(g.Request.RemoteAddr), msg[4:])
-					}
-
 				case ControllerComDeviceAll: // デバイス情報再送コマンド
 					playbackNotify(uid, map[string]any{"action": "state", "devices": playback.devicesFor(uid)})
 					dev.send(ControllerSendDevice) // 全デバイスを送る
@@ -203,6 +195,16 @@ func (p *DeviceController) SockControllerHandler(g *gin.Context) {
 						break
 					}
 					slot.SendByRID(&req)
+
+				case ControllerComRemoteWatch:
+					if strings.HasPrefix(g.Request.Header.Get("User-Agent"), "TvRockRockbar/") {
+						remoteWatching.command(uid, watchPeer(g.Request.RemoteAddr), msg[4:])
+					}
+
+				case ControllerComPlayback:
+					if isRockbar {
+						playback.command(uid, watchPeer(g.Request.RemoteAddr), msg[4:])
+					}
 
 				case ControllerCommand:
 					var req RequestMessage

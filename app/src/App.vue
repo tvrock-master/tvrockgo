@@ -99,7 +99,15 @@
         </v-tabs>
       </v-card>
 
-      <v-btn icon @click.stop="sidenavi = !sidenavi">
+      <v-btn
+        ref="sideNavigationToggle"
+        icon
+        aria-label="サイドナビゲーション"
+        aria-controls="side-navigation"
+        :aria-expanded="sidenavi ? 'true' : 'false'"
+        :aria-haspopup="compactSideNavigation ? 'dialog' : null"
+        @click.stop="sidenavi = !sidenavi"
+      >
         <v-icon>mdi-dots-vertical</v-icon>
       </v-btn>
 
@@ -109,7 +117,7 @@
 
       <v-card class="main-tab-card">
 
-        <div class="tab-split-layout" :class="{ 'tab-split-layout--contained': maintab === 4 || maintab === 5 }">
+        <div class="tab-split-layout" :class="{ 'tab-split-layout--contained': maintab === label.MAIN_TAB_DEVICE || maintab === label.MAIN_TAB_SETTING }">
 
         <v-tabs-items v-model="maintab" class="tab-main-content">
 
@@ -195,6 +203,8 @@
           <v-tab-item :key="'setting'" class="settings-tab" :transition="false">
             <v-card flat class="settings-tab-card">
               <SystemSetting
+              :active = 'maintab === label.MAIN_TAB_SETTING'
+              :fetchProgramStatusRevision = 'fetchProgramStatusRevision'
               :options = 'options'
               :station = 'station'
               :api = 'api'
@@ -224,22 +234,41 @@
 
         </v-tabs-items>
 
-        <v-expand-x-transition>
-          <div v-show="sidenavi" class="tab-side-navigation">
+        <component :is="compactSideNavigation ? 'div' : 'v-expand-x-transition'">
+          <component
+            :is="compactSideNavigation ? 'dialog' : 'div'"
+            id="side-navigation"
+            ref="sideNavigationPanel"
+            v-show="compactSideNavigation || sidenavi"
+            :class="compactSideNavigation ? 'tab-side-dialog' : 'tab-side-navigation'"
+            :data-sidebar-scroll="compactSideNavigation ? null : ''"
+            :aria-labelledby="compactSideNavigation ? 'side-navigation-title' : null"
+            @cancel.prevent="sidenavi = false"
+            @click.self="closeSideNavigationBackdrop"
+          >
+            <div v-if="compactSideNavigation" class="tab-side-dialog-header">
+              <span id="side-navigation-title">サイドナビゲーション</span>
+              <v-btn icon small aria-label="閉じる" autofocus @click="sidenavi = false">
+                <v-icon aria-hidden="true">mdi-close</v-icon>
+              </v-btn>
+            </div>
             <SideNavigation
+            :class="{ 'tab-side-dialog-content': compactSideNavigation }"
+            :data-sidebar-scroll="compactSideNavigation ? '' : null"
+            :compact="compactSideNavigation"
             :api = 'api'
             :schedule = 'schedule'
             :timetable = 'toptimetable'
             :feature = 'feature'
             :station = 'station'
             :options = 'options'
-            @programsearch = 'searchTimeTableProgram'
-            @bcastchange = 'changeTimeTableBroadcast'
-            @hourchange = 'hourChange'
-            @select = 'selectProgram'
+            @programsearch="navigateFromSidebar(searchTimeTableProgram, $event)"
+            @bcastchange="navigateFromSidebar(changeTimeTableBroadcast, $event)"
+            @hourchange="navigateFromSidebar(hourChange, $event)"
+            @select="navigateFromSidebar(selectProgram, $event)"
             />
-          </div>
-        </v-expand-x-transition>
+          </component>
+        </component>
 
         </div>
 
@@ -251,6 +280,7 @@
 </template>
 
 <script>
+import { VExpandXTransition } from 'vuetify/lib/components/transitions';
 import label from './define.js';
 import utility from './utility.js';
 import { getServiceDisplayCount } from './timeTableRenderer';
@@ -509,6 +539,7 @@ export default {
   name: 'App',
 
   components: {
+    VExpandXTransition,
     TimeTable,
     RecordingSchedule,
     ProgramSearch,
@@ -543,7 +574,7 @@ export default {
         powerManagerSetting: '',
         log: '',
       },
-      maintab: 0,
+      maintab: label.MAIN_TAB_TIMETABLE,
       scheduleByDevice: false,
       socket: null,
       socketReconnectTimer: null,
@@ -568,6 +599,7 @@ export default {
 
       schedule: null,
       recordingStatusRevision: 0,
+      fetchProgramStatusRevision: 0,
 
       storageInfo: null,
 
@@ -604,6 +636,10 @@ export default {
   },
 
   computed: {
+    compactSideNavigation() {
+      return this.$vuetify.breakpoint.width <= 960;
+    },
+
     powerManagerSetting() {
       if (!this.configure || !this.configure.PowerManagerSetting) {
         return null;
@@ -624,6 +660,30 @@ export default {
   },
 
   methods: {
+    syncSideNavigationDialog() {
+      const dialog = this.$refs.sideNavigationPanel;
+      if (!this.compactSideNavigation || !dialog) return;
+      if (this.sidenavi && !dialog.open) {
+        dialog.showModal();
+      } else if (!this.sidenavi && dialog.open) {
+        dialog.close();
+        this.$refs.sideNavigationToggle.$el.focus({ preventScroll: true });
+      }
+    },
+
+    closeSideNavigationBackdrop(event) {
+      if (!this.compactSideNavigation) return;
+      const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+        this.sidenavi = false;
+      }
+    },
+
+    navigateFromSidebar(handler, value) {
+      if (this.compactSideNavigation) this.sidenavi = false;
+      handler(value);
+    },
+
     beginSearchResults(requestId = null) {
       this._searchRequestID = requestId;
       if (this._searchResultStream) this._searchResultStream.dispose();
@@ -690,7 +750,7 @@ export default {
     },
 
     toggleScheduleGrouping() {
-      if (this.maintab === 1) this.scheduleByDevice = !this.scheduleByDevice;
+      if (this.maintab === label.MAIN_TAB_SCHEDULE) this.scheduleByDevice = !this.scheduleByDevice;
     },
 
 
@@ -760,14 +820,16 @@ export default {
         }
 
         // 番組表読み込み
-        await axios.put(this.api.timetable, par).then(res => {
+        const applied = await axios.put(this.api.timetable, par, { timeout: 10000 }).then(res => {
           if (requestId !== this.timetableRequestId || this._isBeingDestroyed || this._isDestroyed) return;
           utility.log("tvprogram status: "+res.status);
           addMoreProp(res.data, this.schedule);
           this.timetable = res.data;
           utility.setServerDate(res.data.CurrentMilliseconds);
+          return true;
         }).catch(err => {
           utility.err(`request tvprogram error: ${err}`);
+          return false;
         });
 
         // サイドバー用
@@ -776,6 +838,7 @@ export default {
           this.updateTopTvProgram()
           this.befBC = bc;
         }
+        return applied;
       } finally {
         if (!background) {
           this._foregroundTableLoads--;
@@ -797,7 +860,7 @@ export default {
           start: direction < 0 ? previous.Start - 14400 : previous.End,
           hours: 4,
           week: Boolean(previous.Week),
-        });
+        }, { timeout: 10000 });
         if (requestId !== this.timetableRequestId || this.timetable !== previous ||
             this._isBeingDestroyed || this._isDestroyed) return;
         const extra = response.data;
@@ -880,7 +943,7 @@ export default {
       }
 
       // 番組表読み込み
-      await axios.put(this.api.timetable, par).then(res => {
+      await axios.put(this.api.timetable, par, { timeout: 10000 }).then(res => {
         if (requestId !== this.topTimetableRequestId || this._isBeingDestroyed || this._isDestroyed) return;
         utility.log("tvprogram status: "+res.status);
         addMoreProp(res.data, this.schedule);
@@ -891,7 +954,7 @@ export default {
     },
 
     async updateTvFeature() {
-      await axios.get(this.api.feature).then(res => {
+      await axios.get(this.api.feature, { timeout: 10000 }).then(res => {
         if (this._isBeingDestroyed || this._isDestroyed) return;
         utility.log("feature status: "+res.status);
         const thr = utility.now().getTime() / label.MSEC - label.WEEK * 24 * 60 * 60;
@@ -911,7 +974,7 @@ export default {
 
     // サービス更新
     async updateService() {
-      await axios.get(this.api.station).then(res => {
+      await axios.get(this.api.station, { timeout: 10000 }).then(res => {
         utility.log("station status: "+res.status);
 
         let t = createStationIns();
@@ -956,7 +1019,7 @@ export default {
 
     // 予約更新
     async updateSchedule() {
-      await axios.get(this.api.schedule).then(res => {
+      await axios.get(this.api.schedule, { timeout: 10000 }).then(res => {
         if (this._isBeingDestroyed || this._isDestroyed) return;
         utility.log("schedule status: "+res.status);
         const signature = JSON.stringify(res.data);
@@ -972,7 +1035,7 @@ export default {
 
     // デバイス更新
     async updateDeviceAll() {
-      await axios.get(this.api.device).then(res => {
+      await axios.get(this.api.device, { timeout: 10000 }).then(res => {
         utility.log("device status: "+res.status);
         let dat = res.data;
         for (let i = 0; i < dat.length; i++) {
@@ -1096,7 +1159,7 @@ export default {
 
     // コンフィグレーション
     async updateConfigure() {
-      await axios.get(this.api.configure).then(res => {
+      await axios.get(this.api.configure, { timeout: 10000 }).then(res => {
         utility.log("configure status: "+res.status);
         this.configure = res.data;
       }).catch(err => {
@@ -1156,6 +1219,7 @@ export default {
           break;
 
         case 'usc:':
+          this.fetchProgramStatusRevision++;
           this.requestUiRefresh('schedule');
           utility.log("ws: schedule update");
           break;
@@ -1237,7 +1301,7 @@ export default {
 
     // WebSocket
     connectSocket() {
-      if (this.socket &&
+      if (this.socketClosing || this.socket &&
         (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
         return;
       }
@@ -1250,22 +1314,32 @@ export default {
       const socket = new WebSocket(clientIdentity.socketURL(`${getWSBaseURL()}/con`));
       this.socket = socket;
 
-      socket.onmessage = this.handleSocketMessage;
+      socket.onmessage = ev => {
+        if (this.socket !== socket) return;
+        if (ev.data.startsWith('dev:') || ev.data.startsWith('ply:')) {
+          clearTimeout(this._socketResponseTimer);
+          this._socketResponseTimer = null;
+        }
+        this.handleSocketMessage(ev);
+      };
+
+      this._socketResponseTimer = setTimeout(() => this.restartSocket(socket), 8000);
 
       socket.onopen = (ev) => {
+        if (this.socket !== socket) return;
+        clearTimeout(this._socketResponseTimer);
+        this._socketResponseTimer = null;
         this.socketReconnectDelay = 1000;
-        // 切断中に変わった状態も含め、接続ごとに全デバイスを再取得する。
-        socket.send('REL:');
-        this.requestUiRefresh('schedule', 'guide');
-        this.handlePowerManagerSettingChange();
+        this.syncServerState();
         utility.log("socket connected "+ JSON.stringify(ev))
       }
 
       socket.onclose = () => {
+        if (this.socket !== socket) return;
+        clearTimeout(this._socketResponseTimer);
+        this._socketResponseTimer = null;
         this.bml = {};
-        if (this.socket === socket) {
-          this.socket = null;
-        }
+        this.socket = null;
         utility.log("socket closed");
         this.scheduleSocketReconnect();
       }
@@ -1274,6 +1348,39 @@ export default {
         utility.log("socket error "+JSON.stringify(err));
         socket.close();
       }
+    },
+
+    syncServerState() {
+      const socket = this.socket;
+      this._lastServerSync = Date.now();
+      if (!this._socketResponseTimer) {
+        socket.send('REL:');
+        this._socketResponseTimer = setTimeout(() => this.restartSocket(socket), 8000);
+      }
+      this.requestUiRefresh('station');
+      this.fetchProgramStatusRevision++;
+      this.handlePowerManagerSettingChange();
+      this.recorderSettingRevision++;
+      this.updateKeywordReserveRevision();
+    },
+
+    resumeServerSync(event) {
+      if (this.socketClosing || (event.type === 'visibilitychange' && document.hidden)) return;
+      if (this.socket?.readyState !== WebSocket.OPEN) {
+        this.connectSocket();
+      } else if (event.type === 'online' || Date.now() - this._lastServerSync >= 5000) {
+        this.syncServerState();
+      }
+    },
+
+    restartSocket(socket) {
+      if (this.socket !== socket) return;
+      clearTimeout(this._socketResponseTimer);
+      this._socketResponseTimer = null;
+      this.socket = null;
+      this.bml = {};
+      socket.close();
+      this.scheduleSocketReconnect();
     },
 
     scheduleSocketReconnect() {
@@ -1292,6 +1399,7 @@ export default {
 
     closeSocket() {
       this.socketClosing = true;
+      clearTimeout(this._socketResponseTimer);
       if (this.socketReconnectTimer) {
         clearTimeout(this.socketReconnectTimer);
         this.socketReconnectTimer = null;
@@ -1307,12 +1415,14 @@ export default {
       this.options = opt;
     },
 
-    redrawTT: function(opt = null, preserveRange = false) {
+    redrawTT: function(opt = null, preserveRange = false, done) {
       if (opt !== null) {
         this.options = opt;
         saveOptionsToCookie(this.options);
       }
-      this.updateTvProgram(opt !== null && !preserveRange);
+      this.updateTvProgram(opt !== null && !preserveRange).then(applied => {
+        if (done) done(applied);
+      });
     },
 
     updateKeywordReserveRevision() {
@@ -1320,7 +1430,7 @@ export default {
     },
 
     changeTimeTableBroadcast(v) {
-      this.maintab = 0;
+      this.maintab = label.MAIN_TAB_TIMETABLE;
       this.$nextTick(() => {
         if (this.$refs.timetable) {
           this.$refs.timetable.setBroadcast(v);
@@ -1329,7 +1439,7 @@ export default {
     },
     
     hourChange(v) {
-      this.maintab = 0;
+      this.maintab = label.MAIN_TAB_TIMETABLE;
       this.$nextTick(() => {
         if (this.$refs.timetable) {
           this.$refs.timetable.setHoursImmediately(v);
@@ -1338,7 +1448,7 @@ export default {
     },
 
     async selectProgram(item) {
-      this.maintab = 0;
+      this.maintab = label.MAIN_TAB_TIMETABLE;
       // 既存の番組DOMがあっても、非表示タブではスクロール位置を設定できない。
       await this.$nextTick();
       if (this.$refs.timetable) {
@@ -1373,7 +1483,7 @@ export default {
         hashtag: item.hashtag || '',
         deviceid: item.deviceid || '',
       };
-      this.maintab = 2;
+      this.maintab = label.MAIN_TAB_SEARCH;
     },
 
     searchTimeTableProgram(item) {
@@ -1405,7 +1515,7 @@ export default {
         hashtag: '',
         deviceid: '',
       };
-      this.maintab = 2;
+      this.maintab = label.MAIN_TAB_SEARCH;
     },
 
     loadMpegts() {
@@ -1525,25 +1635,36 @@ export default {
     utility.log("created");
   },
 
-  /*
   mounted() {
-    console.table("mounted");
-  }
-  */
+    window.addEventListener('focus', this.resumeServerSync);
+    window.addEventListener('online', this.resumeServerSync);
+    window.addEventListener('pageshow', this.resumeServerSync);
+    document.addEventListener('visibilitychange', this.resumeServerSync);
+    let lastCheck = Date.now();
+    this._resumeCheck = setInterval(() => {
+      const now = Date.now();
+      if (now - lastCheck >= 20000) this.resumeServerSync({ type: 'timer' });
+      lastCheck = now;
+    }, 10000);
+  },
 
   watch: {
     sidenavi(visible) {
       if (visible && this._sidebarDirty) this.requestUiRefresh('sidebar');
+      this.$nextTick(this.syncSideNavigationDialog);
+    },
+    compactSideNavigation() {
+      this.$nextTick(this.syncSideNavigationDialog);
     },
     maintab: function(newVal) {
-      if (newVal !== 1) this.scheduleByDevice = false;
-      if (newVal === 0) {
+      if (newVal !== label.MAIN_TAB_SCHEDULE) this.scheduleByDevice = false;
+      if (newVal === label.MAIN_TAB_TIMETABLE) {
         // Measure after v-tab-item becomes visible, including without ResizeObserver.
         this.$nextTick(() => {
           if (this.$refs.timetable) this.$refs.timetable.syncStationHeaderLayout();
         });
       }
-      if (newVal !== 6) {
+      if (newVal !== label.MAIN_TAB_TEST) {
         this.stopPlayback();
       }
     },
@@ -1559,6 +1680,11 @@ export default {
   },
 
   beforeDestroy() {
+    window.removeEventListener('focus', this.resumeServerSync);
+    window.removeEventListener('online', this.resumeServerSync);
+    window.removeEventListener('pageshow', this.resumeServerSync);
+    document.removeEventListener('visibilitychange', this.resumeServerSync);
+    clearInterval(this._resumeCheck);
     if (this._searchResultStream) this._searchResultStream.dispose();
     if (this._uiRefreshQueue) this._uiRefreshQueue.dispose();
     this.systemTheme.dispose();
@@ -1686,18 +1812,56 @@ export default {
   overflow-y: auto;
 }
 
-@media (max-width: 960px) {
-  .tab-split-layout {
-    flex-direction: column;
-  }
+.tab-side-dialog {
+  position: fixed;
+  inset: var(--app-content-top, 64px) 0 auto auto;
+  width: min(360px, calc(100vw - 24px));
+  max-width: none;
+  height: calc(100vh - var(--app-content-top, 64px));
+  height: calc(100dvh - var(--app-content-top, 64px));
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-left: 1px solid var(--app-border, #d4dce2);
+  background: var(--app-surface, #fff);
+  color: var(--app-text, #34434f);
+  box-shadow: -6px 0 24px #0003;
+}
 
-  .tab-side-navigation {
-    flex-basis: auto;
-    width: 100%;
-    max-width: none;
-    max-height: 40vh;
-    border-left: 0;
-    border-top: 1px solid rgba(0, 0, 0, 0.12);
-  }
+.tab-side-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.tab-side-dialog::backdrop {
+  background: rgba(19, 31, 43, 0.38);
+}
+
+.tab-side-dialog-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--app-border, #d4dce2);
+  background: linear-gradient(180deg, var(--app-surface, #f8fafb), var(--app-surface-soft, #eaf0f4));
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tab-side-dialog-header .v-btn:focus-visible {
+  outline: 2px solid var(--app-link, #566f85);
+  outline-offset: -2px;
+}
+
+.tab-side-dialog-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 </style>

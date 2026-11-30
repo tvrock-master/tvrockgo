@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, session, nativeImage, nativeTheme, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, session, nativeImage, nativeTheme, dialog, shell, powerMonitor } = require('electron');
 const { openProgramLink } = require('./external-links.cjs');
 const { GuideWindow } = require('./guide.cjs');
 const path = require('node:path');
@@ -71,6 +71,10 @@ else {
     },
       (url, options) => session.defaultSession.fetch(url, { ...options, credentials: 'include' }),
       url => session.defaultSession.cookies.get({ url }));
+    const resync = () => client.resync();
+    win.on('focus', resync);
+    powerMonitor.on('resume', resync);
+    win.once('closed', () => powerMonitor.removeListener('resume', resync));
     viewer=new RemoteViewer({client,config,save,emit:emitUpdate});
     playbackViewer=new PlaybackViewer({client,viewer,emit:emitUpdate});
     viewer.externalPorts=()=>[...playbackViewer.views.values(),...playbackViewer.pending.values(),...playbackViewer.closing.values()].map(value=>value.setting.port);

@@ -34,6 +34,57 @@ function program(sid, eid, start, end) {
 }
 
 async function main() {
+  let immediatePosts = 0;
+  let fetchStatus = 'idle';
+  let deferredFetchStatus;
+  const requestedIDs = [];
+  const fetchSettings = loadComponent('components/setting/FetchProgramScheduleTimeSetting.vue', {
+    async post() {
+      immediatePosts++;
+      return { data: { ids: [10, 20] } };
+    },
+    async get(url, { params }) {
+      assert.strictEqual(url, '/fps/immediate');
+      requestedIDs.push(params.toString());
+      if (deferredFetchStatus) return deferredFetchStatus;
+      return { data: { status: fetchStatus } };
+    },
+  }, { AbortController, URLSearchParams });
+  const fetchSettingsContext = { ...fetchSettings.data(), ...fetchSettings.methods, active: true, statusRevision: 0, api: { fetchProgramSchedule: '/fps' } };
+  for (const [key, get] of Object.entries(fetchSettings.computed)) {
+    Object.defineProperty(fetchSettingsContext, key, { get });
+  }
+  await fetchSettingsContext.refreshImmediateStatus();
+  fetchStatus = 'pending';
+  await fetchSettingsContext.fetchProgramImmediately();
+  assert.strictEqual(fetchSettingsContext.immediateLoading, true, 'schedule registration keeps the button loading');
+  await fetchSettingsContext.fetchProgramImmediately();
+  assert.strictEqual(immediatePosts, 1, 'waiting for the schedule prevents another immediate request');
+  fetchStatus = 'running';
+  fetchSettingsContext.statusRevision++;
+  await fetchSettings.watch.statusRevision.call(fetchSettingsContext);
+  assert.strictEqual(fetchSettingsContext.immediateStatus, 'running');
+  assert.strictEqual(fetchSettingsContext.immediateLoading, false, 'running acquisition replaces the spinner');
+  assert.strictEqual(fetchSettingsContext.immediateDisabled, true, 'running acquisition keeps the button disabled');
+  await fetchSettingsContext.fetchProgramImmediately();
+  assert.strictEqual(immediatePosts, 1, 'running acquisition prevents another immediate request');
+  fetchStatus = 'finished';
+  fetchSettingsContext.statusRevision++;
+  await fetchSettings.watch.statusRevision.call(fetchSettingsContext);
+  assert.strictEqual(fetchSettingsContext.immediateDisabled, false, 'completion enables the button');
+  assert.deepStrictEqual(requestedIDs, ['', 'id=10&id=20', 'id=10&id=20', 'id=10&id=20']);
+  let resolveFetchStatus;
+  deferredFetchStatus = new Promise(resolve => { resolveFetchStatus = resolve; });
+  const oldFetchStatusRequest = fetchSettingsContext.refreshImmediateStatus();
+  fetchSettingsContext.statusRevision++;
+  await fetchSettings.watch.statusRevision.call(fetchSettingsContext);
+  deferredFetchStatus = null;
+  fetchStatus = 'running';
+  resolveFetchStatus({ data: { status: 'idle' } });
+  await oldFetchStatusRequest;
+  await new Promise(setImmediate);
+  assert.strictEqual(fetchSettingsContext.immediateStatus, 'running', 'a notification during a request refreshes the stale result');
+
   const options = { divider: 2, subtitlemin: 30, contentmin: 60, guidetype: 0, weekly: false };
   for (const [hours, duration, compact] of [[2, 15, true], [2, 16, false], [4, 7, true],
     [4, 8, false], [8, 3, true], [8, 4, false], [8, 5, false]]) {
@@ -392,6 +443,41 @@ async function main() {
   const side = loadComponent('components/SideNavigation.vue', {
     post: (url, body) => { reservations.push([url, JSON.parse(body)]); return Promise.resolve({ status: 200 }); },
   });
+  let sidebarHeight = 0;
+  const sidebarScrolls = [];
+  const sidebarListeners = new Map();
+  const sidebarScroller = {
+    get clientHeight() { return sidebarHeight; },
+    clientTop: 0, scrollHeight: 600, scrollTop: 0,
+    getBoundingClientRect: () => ({ top: 50 }),
+    scrollTo: ({ top }) => sidebarScrolls.push(top),
+    addEventListener: (name, listener) => sidebarListeners.set(name, listener),
+    removeEventListener: (name, listener) => {
+      assert.strictEqual(sidebarListeners.get(name), listener);
+      sidebarListeners.delete(name);
+    },
+  };
+  const jumpSidebar = loadComponent('components/SideNavigation.vue', {}, {
+    ResizeObserver: class { observe() {} disconnect() {} },
+    window: {
+      getComputedStyle: () => assert.fail('mounting a closed sidebar should not infer its scroller from styles'),
+      matchMedia: () => ({ matches: false }),
+    },
+  });
+  const sidebarContext = {
+    ...jumpSidebar.methods,
+    $el: { closest: selector => selector === '[data-sidebar-scroll]' ? sidebarScroller : null },
+    $nextTick() {}, updateGenreSection() {}, getStickyPixelValue: () => 20,
+  };
+  jumpSidebar.mounted.call(sidebarContext);
+  assert.strictEqual(sidebarListeners.get('scroll'), sidebarContext.updateGenreSection);
+  sidebarHeight = 200;
+  const sidebarTarget = { getBoundingClientRect: () => ({ top: 280 }) };
+  sidebarContext.scrollToProgramGroup(sidebarTarget, '--program-jump-offset');
+  assert.deepStrictEqual(sidebarScrolls, [210], 'the first jump after opening uses the sidebar scroller');
+  jumpSidebar.destroyed.call(sidebarContext);
+  assert.strictEqual(sidebarListeners.size, 0);
+
   const search = loadComponent('components/SearchResults.vue', {
     post: (url, body) => { reservations.push([url, JSON.parse(body)]); return Promise.resolve({ status: 200 }); },
   });
@@ -448,8 +534,9 @@ async function main() {
     'device counts include unassigned reservations and exclude completed/expired entries');
   scheduleState.groupByDevice = false;
   scheduleState.activeSchedule = sortedSchedules();
-  assert.deepStrictEqual(Array.from(scheduleView.computed.scheduleGroups.call(scheduleState), group => group.key),
-    ['11月2日(月)', '11月3日(火)'], 'date jump targets follow chronological order without duplicates');
+  assert.deepStrictEqual(Array.from(scheduleView.computed.scheduleGroups.call(scheduleState), group => [group.key, group.shortLabel]),
+    [['11月2日(月)', '11/2'], ['11月3日(火)', '11/3']],
+    'date jump targets follow chronological order and provide a compact month/day label');
   assert.deepStrictEqual(Array.from(scheduleView.computed.scheduleGroupCounts.call(scheduleState), ([key, count]) => [key, count]),
     [['11月2日(月)', 3], ['11月3日(火)', 1]], 'date counts regroup the same four visible reservations');
   assert.strictEqual(scheduleState.activeSchedule.length, 4, 'both grouping modes use the full visible list as the total');
@@ -656,6 +743,123 @@ async function main() {
   await rangeApp.methods.updateTvProgram.call(scrolling, true);
   assert.strictEqual(rangeRequests[1].hours, 4, 'explicit navigation starts with a small window');
   assert.strictEqual(rangeRequests[1].start, utility.tmtoux(scrolling.options.current) - hour);
+
+  const socketTimers = new Map();
+  let nextSocketTimer = 0;
+  const socketApp = loadComponent('App.vue', {}, {
+    setTimeout(callback) { socketTimers.set(++nextSocketTimer, callback); return nextSocketTimer; },
+    clearTimeout(id) { socketTimers.delete(id); },
+  });
+  const socketMessages = [];
+  const refreshes = [];
+  const socketContext = { ...socketApp.methods,
+    _lastServerSync: 0,
+    socket: { readyState: 1, send: message => socketMessages.push(message), close: () => socketMessages.push('close') },
+    requestUiRefresh: flag => refreshes.push(flag),
+    handlePowerManagerSettingChange: () => refreshes.push('power'),
+    updateKeywordReserveRevision() {},
+    scheduleSocketReconnect: () => refreshes.push('reconnect'),
+    recorderSettingRevision: 0,
+    fetchProgramStatusRevision: 0,
+  };
+  socketContext.resumeServerSync({ type: 'focus' });
+  socketContext.resumeServerSync({ type: 'focus' });
+  assert.deepStrictEqual(socketMessages, ['REL:'], 'returning to the tab checks the existing connection once');
+  assert.deepStrictEqual(refreshes, ['station', 'power']);
+  socketTimers.values().next().value();
+  assert.deepStrictEqual(socketMessages, ['REL:', 'close']);
+  assert.strictEqual(socketContext.socket, null);
+  assert.deepStrictEqual(refreshes, ['station', 'power', 'reconnect']);
+  assert.strictEqual(socketContext.fetchProgramStatusRevision, 1, 'server resync refreshes acquisition status');
+  socketContext.handleSocketMessage({ data: 'usc:' });
+  assert.strictEqual(socketContext.fetchProgramStatusRevision, 2, 'schedule notification refreshes acquisition status');
+  assert.strictEqual(refreshes.at(-1), 'schedule');
+
+  const scrollTimers = [];
+  const tableComponent = loadComponent('components/TimeTable.vue', {}, {
+    setTimeout(callback) { scrollTimers.push(callback); return scrollTimers.length; },
+    clearTimeout() {},
+  });
+  const scrollEvents = [];
+  const scrollStart = 20 * hour;
+  const recoveryBody = { scrollTop: 470, clientHeight: 510 };
+  const scrollContext = { ...tableComponent.methods, ...tableComponent.data.call({
+    options: { broadcast: 1 },
+  }), $el: { getClientRects: () => [1] },
+    options: { current: new Date(scrollStart * 1000), hours: 4 },
+    timetable: { Start: scrollStart, End: scrollStart + 4 * hour },
+    renderedStart: scrollStart, renderedEnd: scrollStart + 4 * hour,
+    programScrollElement: () => recoveryBody, programGridTop: () => 0,
+    closeProgramWindows() {}, tvszone: () => [],
+    $emit: (...args) => { if (args[0] !== 'timechange') scrollEvents.push(args); },
+  };
+  scrollContext.openDatePicker();
+  scrollContext.calendarDate = '1969-12-01';
+  scrollContext.checkProgramScroll();
+  assert.strictEqual(scrollContext.calendarDate, '1969-12-01',
+    'scrolling the timetable does not overwrite an unconfirmed calendar date');
+  assert.notStrictEqual(scrollContext.dpdate, scrollContext.calendarDate,
+    'the current timetable date stays independent of the calendar selection');
+  const displayedDate = scrollContext.dpdate;
+  scrollContext.closeDatePicker();
+  assert.strictEqual(scrollContext.dpdate, displayedDate, 'cancel keeps the latest timetable date');
+  assert.strictEqual(scrollContext.calendarDate, null);
+  assert.strictEqual(scrollEvents[0][0], 'extendtt');
+  assert.strictEqual(scrollEvents[0][1].direction, 1, 'a gap below the viewport takes priority over prefetch above');
+  scrollEvents[0][1].done(false);
+  scrollTimers.shift()();
+  assert.strictEqual(scrollEvents[1][0], 'extendtt', 'an extension failure retries without new scrolling');
+  scrollEvents[1][1].done(false);
+  assert.strictEqual(scrollTimers.length, 0, 'a persistent failure does not retry indefinitely');
+  scrollContext.extensionRetryAfter = 0;
+  recoveryBody.scrollTop = 2500;
+  scrollContext.checkProgramScroll();
+  assert.strictEqual(scrollEvents[2][0], 'redrawtt');
+  scrollEvents[2][3](false);
+  assert.strictEqual(scrollContext.resetProgramScrollOnRender, false, 'failed navigation releases its render lock');
+  scrollTimers.shift()();
+  assert.strictEqual(scrollEvents[3][0], 'redrawtt', 'failed navigation retries at the current scroll position');
+
+  const calendarContext = {
+    ...tableComponent.methods,
+    options: { current: new Date(2026, 10, 28, 3), twentyEight: true },
+    calendarDate: '2025-12-31',
+    dpmodal: true,
+    requestRedrawWithProgramScrollReset() { this.redraws++; },
+    redraws: 0,
+  };
+  calendarContext.datePicker();
+  assert.strictEqual(calendarContext.options.current.getTime(), new Date(2026, 0, 1, 3).getTime(),
+    'confirming a broadcast date keeps the displayed 27:00 hour on that date');
+  assert.strictEqual(calendarContext.dateorg.getTime(), new Date(2025, 11, 31).getTime());
+  assert.strictEqual(calendarContext.dpdate, '2025-12-31');
+  assert.strictEqual(calendarContext.dpmodal, false);
+  assert.strictEqual(calendarContext.calendarDate, null);
+  assert.strictEqual(calendarContext.redraws, 1);
+
+  for (const [twentyEight, hour, currentDay, targetDay] of [
+    [true, 0, 1, 2],
+    [true, 3, 1, 2],
+    [true, 4, 0, 1],
+    [false, 3, 0, 1],
+  ]) {
+    const firstDate = new Date(2025, 11, 31);
+    const dateButtons = {
+      ...tableComponent.methods,
+      options: { current: new Date(2026, 0, currentDay, hour), twentyEight, weekly: true },
+      dateorg: new Date(2026, 0, 2),
+      dpdate: '2025-12-31',
+      dateSel: 1,
+      requestRedrawWithProgramScrollReset(options) { this.requestedDate = options.current; },
+    };
+    Object.defineProperty(dateButtons, 'dateGroupStart', { get: tableComponent.computed.dateGroupStart });
+    dateButtons.changeDate(1);
+    assert.strictEqual(dateButtons.requestedDate.getTime(), new Date(2026, 0, targetDay, hour).getTime(),
+      `the next date preserves the displayed hour (28-hour mode: ${twentyEight}, hour: ${hour})`);
+    assert.strictEqual(dateButtons.dateGroupStart.getTime(), firstDate.getTime(), 'the visible date buttons keep their original start');
+    assert.strictEqual(dateButtons.dpdate, '2026-01-01');
+    assert.strictEqual(dateButtons.dateSel, 1);
+  }
 
   const weeklyColumns = {};
   const weeklyExtra = {};

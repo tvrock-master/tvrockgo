@@ -70,11 +70,14 @@ func TestFetchTaskCancellationBeforeBoot(t *testing.T) {
 	globalContext = ctx
 	defer func() { cancel(); globalContext = old }()
 	job := &RecordingJob{BootTime: time.Now().Add(time.Hour), Com: make(chan ScheduleJobCom)}
-	done := make(chan struct{})
-	go func() { job.ExecFetchProgram(&tasks); close(done) }()
+	done := make(chan bool, 1)
+	go func() { done <- job.ExecFetchProgram(&tasks) }()
 	cancel()
 	select {
-	case <-done:
+	case complete := <-done:
+		if complete {
+			t.Fatal("shutdown before boot reported a completed fetch")
+		}
 	case <-time.After(time.Second):
 		t.Fatal("EPG task ignored shutdown before boot")
 	}

@@ -50,7 +50,7 @@ async function main() {
       });
       const station = { Sid: 10, Tsp: 1, Parent: 0, View: 1, Name: '検証局' };
       const app = new Vue({ vuetify: new Vuetify(), components: { TimeTable: table },
-        data: () => ({ maintab: 0, redraws: 0,
+        data: () => ({ maintab: label.MAIN_TAB_TIMETABLE, redraws: 0,
           timetable: { Start: start, End: start + 43200, Week: false, services: [10],
             ServiceList: [10], Sta: { 10: station }, Tvp: { 10: programs } },
           station: { all: { 10: station }, ts: { 10: station }, bs: {}, cs: {}, os: {},
@@ -85,12 +85,12 @@ async function main() {
         if (target.getBoundingClientRect().top >= body.getBoundingClientRect().top) {
           throw new Error('fixture must start with the target clipped above the viewport');
         }
-        if (hideTab) { app.maintab = 1; await frames(); }
+        if (hideTab) { app.maintab = label.MAIN_TAB_SCHEDULE; await frames(); }
         await app.selectProgram({ sid: 10, eid: 106, starttime: programs[6].Start });
         await new Promise(resolve => setTimeout(resolve, 700));
         await frames();
         const offset = target.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientTop;
-        if (Math.abs(offset) > 2 || !body.clientHeight || app.maintab !== 0) {
+        if (Math.abs(offset) > 2 || !body.clientHeight || app.maintab !== label.MAIN_TAB_TIMETABLE) {
           throw new Error('selected program must align with the visible top: ' + JSON.stringify({ hideTab, offset }));
         }
         if (app.redraws !== baseline) throw new Error('same-page selection must not reload the timetable');

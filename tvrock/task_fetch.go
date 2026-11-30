@@ -116,11 +116,12 @@ func (s *Slot) isFetchProgramTuningReady(id string) bool {
 	return ok && dev != nil && dev.State >= StateReady && dev.CurrentService&0xffff != 0
 }
 
-func (p *RecordingJob) ExecFetchProgram(ta *TaskArray) {
+// ExecFetchProgram は取得ループの終了処理まで到達した場合に true を返す。
+func (p *RecordingJob) ExecFetchProgram(ta *TaskArray) bool {
 
 	ctx := serviceContext()
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 
 	// 1. BootTime まで待って起動します
@@ -136,18 +137,18 @@ L_BOOT:
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return false
 		case no := <-p.Com:
 			if no == JobExit || no == JobForceExit {
 				p.setStatus(no)
-				return
+				return false
 			}
 		case <-ticker.C:
 		}
 	}
 
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 
 	// パラメータを決定する
@@ -172,14 +173,14 @@ L_BOOT:
 	stationsMap, err := station.GetStations(0)
 	if err != nil {
 		log.Println("error: ", err)
-		return
+		return false
 	}
 
 	targets := fetchProgramTargets(stationsMap, tsp)
 	if len(targets) == 0 {
 		log.Printf("info: 番組情報取得の対象局なし id:%d", p.ID)
 		p.setStatus(JobExit)
-		return
+		return false
 	}
 
 	// 予約作成時の局はmapの走査順に左右されるため、実際の取得順の
@@ -190,13 +191,14 @@ L_BOOT:
 	p.Unlock()
 	if err != nil {
 		log.Println("error: ", err)
-		return
+		return false
 	}
 	if err := p.Boot(); err != nil {
 		log.Println("error: ", err)
-		return
+		return false
 	}
 	p.setStatus(JobBoot)
+	deviceController.Notify(ControllerUpdateSchedule, "")
 
 	// DLLの接続完了はチューナーの初期化完了とは限らない。
 	// /sidによる初回選局通知より前の切り替え要求は、アプリ側で
@@ -210,7 +212,7 @@ L_WAIT_START:
 			log.Printf("warn: 番組情報取得の起動待ち中に終了時刻へ到達 id:%d device:%s", p.ID, p.DeviceID)
 			p.RequestShutdown()
 			p.setStatus(JobExit)
-			return
+			return false
 		}
 
 		if slot.isFetchProgramTuningReady(p.DeviceID) && !now.Before(p.RecordStartTime) {
@@ -227,17 +229,18 @@ L_WAIT_START:
 
 		select {
 		case <-ctx.Done():
-			return
+			return false
 		case no := <-p.Com:
 			if no == JobExit || no == JobForceExit {
 				p.setStatus(no)
-				return
+				return false
 			}
 		case <-ticker.C:
 		}
 	}
 
 	p.setStatus(JobRecordStart)
+	deviceController.Notify(ControllerUpdateSchedule, "")
 
 	log.Printf("info: 番組情報取得を開始 id:%d device:%s 対象局数:%d 終了時刻:%s", p.ID, p.DeviceID, len(targets), p.RecordStopTime)
 	visited := 0
@@ -262,16 +265,16 @@ L_WAIT_START:
 
 			select {
 			case <-ctx.Done():
-				return
+				return false
 			case no := <-p.Com:
 				if no == JobExit || no == JobForceExit {
 					p.setStatus(no)
-					return
+					return false
 				}
 			case <-ticker.C:
 				if !p.HasDeviceControl("fetch program") {
 					p.setStatus(JobForceExit)
-					return
+					return false
 				}
 				if reason := p.pollFetchProgramStation(Now(), &wait); reason != "" {
 					if reason == fetchProgramStationDone {
@@ -293,7 +296,7 @@ L_WAIT_START:
 	log.Printf("info: 番組情報取得の終了 id:%d 処理済み局数:%d/%d 取得失敗局数:%d", p.ID, visited, len(targets), failed)
 
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 
 	// キーワード予約スケジュールの更新
@@ -303,5 +306,5 @@ L_WAIT_START:
 
 	p.RequestShutdown()
 	p.setStatus(JobExit)
-	p.Complete = true
+	return ctx.Err() == nil
 }

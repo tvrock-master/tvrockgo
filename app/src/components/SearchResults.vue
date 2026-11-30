@@ -1,7 +1,7 @@
 <template>
 
 <div class="search-results">
-  <v-toolbar dense flat>
+  <v-toolbar class="search-toolbar" dense flat>
     <v-select
       v-model="selectedSids"
       class="search-option"
@@ -28,26 +28,44 @@
       clearable
       @change="changeSearchOption"
     ></v-select>
+    <v-select
+      v-model="selectedWeekdays"
+      class="search-option search-weekdays"
+      :items="weekOptions"
+      item-text="text"
+      item-value="value"
+      label="曜日"
+      placeholder="全曜日"
+      persistent-placeholder
+      multiple
+      dense
+      hide-details
+      clearable
+      @change="changeSearchOption"
+    ></v-select>
     <v-checkbox
       v-model="andSearch"
-      class="search-and"
+      class="search-check"
       label="AND"
+      title="AND"
       dense
       hide-details
       @change="changeSearchOption"
     ></v-checkbox>
     <v-checkbox
       v-model="fuzzySearch"
-      class="search-fuzzy"
+      class="search-check"
       label="あいまい"
+      title="あいまい"
       dense
       hide-details
       @change="changeSearchOption"
     ></v-checkbox>
     <v-checkbox
       v-model="archiveSearch"
-      class="search-bleve"
+      class="search-check"
       label="過去番組検索"
+      title="過去番組検索"
       dense
       hide-details
       @change="changeSearchOption"
@@ -55,8 +73,9 @@
     <v-checkbox
       v-if="archiveSearch"
       v-model="captionSearch"
-      class="search-bleve"
+      class="search-check"
       label="字幕"
+      title="字幕"
       dense
       hide-details
       @change="changeSearchOption"
@@ -65,42 +84,53 @@
       class="search-detail-toggle"
       small
       outlined
+      :aria-label="archiveSearch ? '詳細設定' : '検索予約設定'"
+      :aria-expanded="detailOpen"
+      :title="archiveSearch ? '詳細設定' : '検索予約設定'"
       @click="detailOpen = !detailOpen"
     >
       <v-icon left small>{{ detailOpen ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
-      {{ archiveSearch ? '詳細設定' : '検索予約設定' }}
+      <span class="search-button-label">{{ archiveSearch ? '詳細設定' : '検索予約設定' }}</span>
     </v-btn>
     <v-spacer></v-spacer>
     <v-btn
-      class="search-option-reset"
+      class="search-option-reset search-compact-action"
       small
+      aria-label="リセット"
+      title="リセット"
       @click="$emit('searchoptionreset')"
     >
       <v-icon left small>mdi-refresh</v-icon>
-      リセット
+      <span class="search-button-label">リセット</span>
     </v-btn>
     <v-btn
       v-if="searchID === 0"
+      class="search-compact-action"
       color="primary"
       small
+      aria-label="検索予約登録"
+      title="検索予約登録"
       :disabled="!canReserve || reserving"
       :loading="reserving"  
       @click="addKeywordReserve"
     >
       <v-icon left small>mdi-key-plus</v-icon>
-      検索予約登録
+      <span class="search-button-label">検索予約登録</span>
     </v-btn>
 
     <v-btn
       v-if="searchID !== 0"
+      class="search-compact-action"
       color="primary"
       small
+      aria-label="検索予約保存"
+      title="検索予約保存"
       :disabled="!canReserve || reserving"
       :loading="reserving"
       @click="saveKeywordReserve"
     >
       <v-icon left small>mdi-content-save</v-icon>
-      検索予約保存
+      <span class="search-button-label">検索予約保存</span>
     </v-btn>
 
   </v-toolbar>
@@ -225,22 +255,6 @@
     ></v-text-field>
     <v-select
       v-if="!archiveSearch"
-      v-model="selectedWeekdays"
-      class="search-option search-weekdays"
-      :items="weekOptions"
-      item-text="text"
-      item-value="value"
-      label="曜日"
-      placeholder="全曜日"
-      persistent-placeholder
-      multiple
-      dense
-      hide-details
-      clearable
-      @change="changeSearchOption"
-    ></v-select>
-    <v-select
-      v-if="!archiveSearch"
       v-model="selectedDays"
       class="search-days"
       :items="dayOptions"
@@ -338,7 +352,7 @@
       <thead class="search-result-head">
         <tr>
           <th class="text-left search-result-date-column">
-            Date
+            <div class="search-result-datetime"><span>日付</span><span>時刻</span></div>
           </th>
           <th class="text-left search-result-service-column">
             Service
@@ -359,11 +373,17 @@
         v-for="(item,key) in displaySearchResults"
         :key="programKey(item)"
         class="search-result-row"
-        :class="{ 'search-result-recording': recordingInfo(item).isRec,
-          'search-result-watch': recordingInfo(item).isRec && recordingInfo(item).isWatch }"
+        :class="recordingInfo(item).isRec
+          ? { 'search-result-recording': true, 'search-result-watch': recordingInfo(item).isWatch }
+          : 'table-stripe-row'"
         @click="selectProgram(item)"
         >
-          <td class="search-result-text" :title="item.DateW">{{ item.DateW }}</td>
+          <td :title="item.ResultDate + ' ' + item.ResultTime">
+            <div class="search-result-datetime">
+              <span>{{ item.ResultDate }}</span>
+              <span>{{ item.ResultTime }}</span>
+            </div>
+          </td>
           <td class="search-result-text" :title="item.ServiceName">{{ item.ServiceName }}</td>
           <td :title="item.Title">
             <div class="search-result-title">
@@ -402,8 +422,9 @@
             </v-btn>
             <v-btn
               v-if="!archiveSearch && options && options.watchbutton"
-              class="search-result-reserve search-result-watch-button"
+              class="search-result-reserve tt-watch-button"
               x-small
+              :elevation="1"
               :disabled="!canReserveProgram(item) || recordingInfo(item).isRec"
               :loading="recordingKey === programKey(item, key)"
               @click.stop="addProgramReserve(item, key, true)"
@@ -500,10 +521,12 @@ export default {
       // computedを行ごとに参照するとVue 2が予約全件の依存を毎回たどるため、一度だけ読む。
       const reservations = this.reservationIndex;
       const start = (this.resultPage - 1) * this.pageSize;
+      const twentyEight = this.options && this.options.twentyEight;
       return (this.searchResults || []).slice(start, start + this.pageSize).map(item => {
         item.ServiceName = this.station && this.station.all && this.station.all[item.Sid] ? this.station.all[item.Sid].Name : 'unknown';
-        item.DateW = utility.uxtmtoymdhmj(item.Start, this.options && this.options.twentyEight) + '～' +
-          utility.uxtmtohm(item.End, this.options && this.options.twentyEight);
+        const { date, time } = utility.programDateTimeParts(item.Start, twentyEight);
+        item.ResultDate = date;
+        item.ResultTime = time.padStart(5, '0') + '～' + utility.uxtmtohm(item.End, twentyEight).padStart(5, '0');
         item.SearchRecordingInfo = SearchResultStream.recordingInfo(item, reservations);
         return item;
       });
@@ -877,8 +900,9 @@ export default {
 }
 
 .search-results > .search-results-table {
+  --search-result-date-width: 280px;
   --search-result-action-width: 112px;
-  --search-result-min-width: 900px;
+  --search-result-min-width: 920px;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -886,8 +910,8 @@ export default {
 }
 
 .search-results > .search-results-with-watch {
-  --search-result-action-width: 200px;
-  --search-result-min-width: 980px;
+  --search-result-action-width: 220px;
+  --search-result-min-width: 1020px;
 }
 
 .search-results-table ::v-deep table {
@@ -903,12 +927,18 @@ export default {
   white-space: nowrap;
 }
 
-.search-result-date-column { width: 260px; }
+.search-result-date-column { width: var(--search-result-date-width); }
+.search-result-datetime {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  column-gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
 .search-result-service-column { width: 140px; }
 .search-result-subtitle-column {
   /* Use the scroll viewport's width: percentage calculations on fixed table
      columns otherwise fall back to equally sized title/subtitle columns. */
-  width: calc((max(var(--search-result-min-width), 100cqw) - 260px - 140px - var(--search-result-action-width)) / 3);
+  width: calc((max(var(--search-result-min-width), 100cqw) - var(--search-result-date-width) - 140px - var(--search-result-action-width)) / 3);
 }
 
 .search-results-table ::v-deep .v-data-table__wrapper {
@@ -940,6 +970,10 @@ export default {
   white-space: nowrap;
 }
 
+td.search-result-actions {
+  text-overflow: clip;
+}
+
 .search-result-actions .search-result-reserve + .search-result-reserve {
   margin-left: 4px;
 }
@@ -949,18 +983,19 @@ export default {
   color: var(--app-text, #323232) !important;
 }
 
-.search-result-actions .search-result-watch-button.v-btn {
-  background-color: var(--tt-watch-button, #f5d77af0) !important;
-  color: var(--app-text, #323232) !important;
-}
-
 .search-option {
+  min-width: 48px;
   max-width: 280px;
   margin-right: 12px;
 }
 
+.search-option ::v-deep .v-select__selections {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
 .search-weekdays {
-  max-width: 140px;
+  max-width: 88px;
 }
 
 .search-days {
@@ -968,10 +1003,18 @@ export default {
   margin-right: 12px;
 }
 
-.search-and,
-.search-fuzzy,
-.search-bleve {
+.search-check {
+  flex: 0 1 auto;
+  min-width: 32px;
   margin-right: 12px;
+}
+
+.search-check ::v-deep .v-input__slot > .v-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .search-option-reset {
@@ -983,12 +1026,89 @@ export default {
   margin-right: 12px;
 }
 
+.search-detail-toggle ::v-deep .v-btn__content {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.search-button-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .search-detail-toggle.theme--light {
   border-color: rgba(0, 0, 0, 0.12);
 }
 
 .search-detail-toggle.theme--dark {
   border-color: rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 800px) {
+  .search-toolbar ::v-deep .v-toolbar__content {
+    gap: 4px;
+    padding-inline: 8px;
+    overflow-x: auto;
+  }
+
+  .search-toolbar ::v-deep .spacer {
+    display: none;
+  }
+
+  .search-option,
+  .search-check,
+  .search-detail-toggle,
+  .search-option-reset {
+    margin-right: 0;
+  }
+
+  .search-option {
+    flex: 1 1 120px;
+  }
+
+  .search-weekdays {
+    max-width: 76px;
+  }
+
+  .search-option ::v-deep .v-input__append-inner .v-input__icon {
+    width: 18px;
+    min-width: 18px;
+  }
+
+  .search-check {
+    min-width: 28px;
+  }
+
+  .search-check ::v-deep .v-input--selection-controls__input {
+    margin-inline-end: 4px;
+  }
+
+  .search-detail-toggle.v-btn.v-size--small {
+    flex: 0 1 auto;
+    min-width: 36px;
+    padding-inline: 6px;
+  }
+
+  .search-detail-toggle .v-icon--left {
+    flex-shrink: 0;
+    margin-inline: 0 4px;
+  }
+
+  .search-compact-action.v-btn.v-size--small {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+  }
+
+  .search-compact-action .search-button-label {
+    display: none;
+  }
+
+  .search-compact-action .v-icon--left {
+    margin-inline: 0;
+  }
 }
 
 .search-progress {

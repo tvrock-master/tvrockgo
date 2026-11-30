@@ -314,6 +314,7 @@ func registerAPIRoutes(r gin.IRoutes) {
 	r.GET("/fps", APIGetFetchProgramScheduleSetting)
 	r.PUT("/fps", APIUpdateFetchProgramScheduleSetting)
 	r.POST("/fps/immediate", APIUpdateFetchProgramScheduleImmediately)
+	r.GET("/fps/immediate", APIGetImmediateFetchProgramStatus)
 
 	r.POST("/playback", APIPlaybackStart)
 	r.GET("/playback/recordings", APIPlaybackRecordings)

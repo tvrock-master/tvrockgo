@@ -15,7 +15,7 @@
         <tr
         v-for="item,key in station.ts"
         :key="key"
-        :class="item.FetchProgram ? '' : 'servicesetting-off'"
+        :class="item.FetchProgram ? 'table-stripe-row' : 'servicesetting-off'"
         >
           <td>
             <v-switch
@@ -42,7 +42,7 @@
         <tr
         v-for="item,key in station.bs"
         :key="key"
-        :class="item.FetchProgram ? '' : 'servicesetting-off'"
+        :class="item.FetchProgram ? 'table-stripe-row' : 'servicesetting-off'"
         >
           <td>
             <v-switch
@@ -69,7 +69,7 @@
         <tr
         v-for="item,key in station.cs"
         :key="key"
-        :class="item.FetchProgram ? '' : 'servicesetting-off'"
+        :class="item.FetchProgram ? 'table-stripe-row' : 'servicesetting-off'"
         >
           <td>
             <v-switch
@@ -96,7 +96,7 @@
         <tr
         v-for="item,key in station.os"
         :key="key"
-        :class="item.FetchProgram ? '' : 'servicesetting-off'"
+        :class="item.FetchProgram ? 'table-stripe-row' : 'servicesetting-off'"
         >
           <td>
             <v-switch

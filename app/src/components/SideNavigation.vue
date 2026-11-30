@@ -1,6 +1,6 @@
 <template>
 
-<div>
+<div :class="{ 'side-navigation--compact': compact }">
     <v-list dense>
 
     <div class="program-jump-buttons">
@@ -8,14 +8,27 @@
         <v-btn small depressed class="program-jump-button" @click="scrollToFeatureHeader('schedule')">録画予約</v-btn>
         <v-btn small depressed class="program-jump-button" @click="scrollToFeatureHeader('new')">新番組</v-btn>
         <v-btn small depressed class="program-jump-button" @click="scrollToFeatureHeader('end')">最終回</v-btn>
+
         <v-btn small depressed class="program-jump-button" @click="scrollToFeatureHeader('first')">初回</v-btn>
         <v-btn small depressed class="program-jump-button" @click="scrollToFeatureHeader('free')">無料</v-btn>
-        <v-btn small depressed class="program-jump-button" @click="bcastChange(label.TSP_TS)">地上波</v-btn>
+
+        <v-btn
+            v-for="genre in genreJumpButtons"
+            :key="genre.code"
+            small
+            depressed
+            class="program-jump-button"
+            :disabled="!visibleGenreCodes.has(genre.code)"
+            @click="scrollToGenre(genre.code)"
+        >{{ genre.jumpLabel }}</v-btn>
+
+        <!-- v-btn small depressed class="program-jump-button" @click="bcastChange(label.TSP_TS)">地上波</v-btn>
         <v-btn small depressed class="program-jump-button" @click="bcastChange(label.TSP_BS)">BS</v-btn>
         <v-btn small depressed class="program-jump-button" @click="bcastChange(label.TSP_CS)">CS</v-btn>
         <v-btn small depressed class="program-jump-button" @click="bcastChange(label.TSP_OS)">ワンセグ</v-btn>
         <v-btn small depressed class="program-jump-button" @click="hourSel(12)">１２時</v-btn>
-        <v-btn small depressed class="program-jump-button" @click="hourSel(22)">２２時</v-btn>
+        <v-btn small depressed class="program-jump-button" @click="hourSel(22)">２２時</v-btn -->
+
         <v-btn v-if="feature1.length > 0" small depressed class="program-jump-button" @click="scrollToFeatureHeader('feature1')">付録１</v-btn>
         <v-btn v-if="feature2.length > 0" small depressed class="program-jump-button" @click="scrollToFeatureHeader('feature2')">付録２</v-btn>
         <v-btn v-if="feature3.length > 0" small depressed class="program-jump-button" @click="scrollToFeatureHeader('feature3')">付録３</v-btn>
@@ -53,7 +66,7 @@
                     v-else-if="item.program.StartD && item.program.EndD && item.program.StartD.getTime() <= nowTime() && nowTime() < item.program.EndD.getTime()"
                     small
                     class="program-action-button program-action-button-reserved"
-                    :class="{ 'program-action-button-watch': item.program.IsWatch }"
+                    :class="{ 'tt-watch-button': item.program.IsWatch }"
                     :elevation="1"
                     title="録画停止"
                     @click.stop="pgStop(item.program.ID)">
@@ -63,7 +76,7 @@
                     v-else-if="!item.program.Complete"
                     small
                     class="program-action-button program-action-button-reserved"
-                    :class="{ 'program-action-button-watch': item.program.IsWatch }"
+                    :class="{ 'tt-watch-button': item.program.IsWatch }"
                     :elevation="1"
                     title="予約削除"
                     @click.stop="pgDelete(item.program.ID)">
@@ -72,7 +85,7 @@
                     <v-btn
                     v-if="!item.program.IsRec && options && options.watchbutton"
                     small
-                    class="program-action-button program-action-button-watch"
+                    class="program-action-button tt-watch-button"
                     :elevation="1"
                     title="視聴予約"
                     @click.stop="pgReserve(item.program, true)">
@@ -119,7 +132,7 @@
 
     <v-divider></v-divider>
 
-    <div class="program-section">
+    <div class="program-section" data-genre-section="new">
     <v-list-item ref="newHeader" class="program-header">
         <v-list-item-content>
             <v-list-item-title>新番組</v-list-item-title>
@@ -128,7 +141,7 @@
     </v-list-item>
 
     <template v-for="group in newprogramGroups">
-        <div :key="'new_section_' + group.name" class="program-subsection">
+        <div :key="'new_section_' + group.name" class="program-subsection" :data-genre-code="group.code">
         <v-subheader :key="'sub_new_'+group.name" class="grey lighten-3 font-weight-bold program-subheader">{{ group.name }}</v-subheader>
         <v-list-item class="program-item" v-for="item in group.programs" :key="`new_` + item.Sid + '_' + item.Eid + '_' + item.Start" @click="selectProgram(item)">
             <v-list-item-content>
@@ -148,7 +161,7 @@
                     v-else-if="item.StartD && item.EndD && item.StartD.getTime() <= nowTime() && nowTime() < item.EndD.getTime()"
                     small
                     class="program-action-button program-action-button-reserved"
-                    :class="{ 'program-action-button-watch': item.IsWatch }"
+                    :class="{ 'tt-watch-button': item.IsWatch }"
                     :elevation="1"
                     title="録画停止"
                     @click.stop="pgStop(item.ID)">
@@ -158,7 +171,7 @@
                     v-else-if="!item.Complete"
                     small
                     class="program-action-button program-action-button-reserved"
-                    :class="{ 'program-action-button-watch': item.IsWatch }"
+                    :class="{ 'tt-watch-button': item.IsWatch }"
                     :elevation="1"
                     title="予約削除"
                     @click.stop="pgDelete(item.ID)">
@@ -167,7 +180,7 @@
                     <v-btn
                     v-if="!item.IsRec && options && options.watchbutton"
                     small
-                    class="program-action-button program-action-button-watch"
+                    class="program-action-button tt-watch-button"
                     :elevation="1"
                     title="視聴予約"
                     @click.stop="pgReserve(item, true)">
@@ -192,7 +205,7 @@
 
     <v-divider></v-divider>
 
-    <div class="program-section">
+    <div class="program-section" data-genre-section="end">
     <v-list-item ref="endHeader" class="program-header">
         <v-list-item-content>
             <v-list-item-title>最終回</v-list-item-title>
@@ -203,7 +216,7 @@
     <v-divider></v-divider>
 
     <template v-for="group in endprogramGroups">
-        <div :key="'end_section_' + group.name" class="program-subsection">
+        <div :key="'end_section_' + group.name" class="program-subsection" :data-genre-code="group.code">
         <v-subheader :key="'sub_end_' + group.name" class="grey lighten-3 font-weight-bold program-subheader">{{ group.name }}</v-subheader>
         <v-list-item class="program-item" v-for="item in group.programs" :key="`end_` + item.Sid + '_' + item.Eid + '_' + item.Start" @click="selectProgram(item)">
             <v-list-item-content>
@@ -223,7 +236,7 @@
                     v-else-if="item.StartD && item.EndD && item.StartD.getTime() <= nowTime() && nowTime() < item.EndD.getTime()"
                     small
                     class="program-action-button program-action-button-reserved"
-                    :class="{ 'program-action-button-watch': item.IsWatch }"
+                    :class="{ 'tt-watch-button': item.IsWatch }"
                     :elevation="1"
                     title="録画停止"
                     @click.stop="pgStop(item.ID)">
@@ -233,7 +246,7 @@
                     v-else-if="!item.Complete"
                     small
                     class="program-action-button program-action-button-reserved"
-                    :class="{ 'program-action-button-watch': item.IsWatch }"
+                    :class="{ 'tt-watch-button': item.IsWatch }"
                     :elevation="1"
                     title="予約削除"
                     @click.stop="pgDelete(item.ID)">
@@ -242,7 +255,7 @@
                     <v-btn
                     v-if="!item.IsRec && options && options.watchbutton"
                     small
-                    class="program-action-button program-action-button-watch"
+                    class="program-action-button tt-watch-button"
                     :elevation="1"
                     title="視聴予約"
                     @click.stop="pgReserve(item, true)">
@@ -266,7 +279,7 @@
 
     <v-divider></v-divider>
 
-    <div class="program-section">
+    <div class="program-section" data-genre-section="first">
     <v-list-item ref="firstHeader" class="program-header">
         <v-list-item-content>
             <v-list-item-title>初回</v-list-item-title>
@@ -276,7 +289,7 @@
     <v-divider></v-divider>
 
     <template v-for="group in firstprogramGroups">
-        <div :key="'first_section_' + group.name" class="program-subsection">
+        <div :key="'first_section_' + group.name" class="program-subsection" :data-genre-code="group.code">
         <v-subheader :key="'first_new_' + group.name" class="grey lighten-3 font-weight-bold program-subheader">{{ group.name }}</v-subheader>
         <v-list-item class="program-item" v-for="item in group.programs" :key="`first_` + item.Sid + '_' + item.Eid + '_' + item.Start" @click="selectProgram(item)">
             <v-list-item-content>
@@ -296,7 +309,7 @@
                     v-else-if="item.StartD && item.EndD && item.StartD.getTime() <= nowTime() && nowTime() < item.EndD.getTime()"
                     small
                     class="program-action-button program-action-button-reserved"
-                    :class="{ 'program-action-button-watch': item.IsWatch }"
+                    :class="{ 'tt-watch-button': item.IsWatch }"
                     :elevation="1"
                     title="録画停止"
                     @click.stop="pgStop(item.ID)">
@@ -306,7 +319,7 @@
                     v-else-if="!item.Complete"
                     small
                     class="program-action-button program-action-button-reserved"
-                    :class="{ 'program-action-button-watch': item.IsWatch }"
+                    :class="{ 'tt-watch-button': item.IsWatch }"
                     :elevation="1"
                     title="予約削除"
                     @click.stop="pgDelete(item.ID)">
@@ -315,7 +328,7 @@
                     <v-btn
                     v-if="!item.IsRec && options && options.watchbutton"
                     small
-                    class="program-action-button program-action-button-watch"
+                    class="program-action-button tt-watch-button"
                     :elevation="1"
                     title="視聴予約"
                     @click.stop="pgReserve(item, true)">
@@ -338,7 +351,7 @@
     </template>
     </div>
 
-    <div class="program-section">
+    <div class="program-section" data-genre-section="free">
     <v-list-item ref="freeHeader" class="program-header">
         <v-list-item-content>
             <v-list-item-title>無料</v-list-item-title>
@@ -347,7 +360,9 @@
 
     <v-divider></v-divider>
 
-    <v-list-item class="program-item" v-for="item in freeprogram" :key="`free_` + item.Sid + '_' + item.Eid + '_' + item.Start" @click="selectProgram(item)">
+    <div v-for="group in freeprogramGroups" :key="group.code" class="program-subsection" :data-genre-code="group.code">
+    <v-subheader class="grey lighten-3 font-weight-bold program-subheader">{{ group.name }}</v-subheader>
+    <v-list-item class="program-item" v-for="item in group.programs" :key="`free_` + item.Sid + '_' + item.Eid + '_' + item.Start" @click="selectProgram(item)">
         <v-list-item-content>
             <v-list-item-title><v-icon v-if="item.IsRec" small color="red" class="mr-1" title="録画予約済み">mdi-clock-outline</v-icon>{{ item.StartD ? zpadSNM(item.StartD, true) : "--" }}～{{ item.EndD ? zpadSN(item.EndD, true) : "--" }}  {{ item.Title }}</v-list-item-title>
             <v-list-item-subtitle>{{ item.Subtitle }}</v-list-item-subtitle>
@@ -365,7 +380,7 @@
                 v-else-if="item.StartD && item.EndD && item.StartD.getTime() <= nowTime() && nowTime() < item.EndD.getTime()"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="録画停止"
                 @click.stop="pgStop(item.ID)">
@@ -375,7 +390,7 @@
                 v-else-if="!item.Complete"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="予約削除"
                 @click.stop="pgDelete(item.ID)">
@@ -384,7 +399,7 @@
                 <v-btn
                 v-if="!item.IsRec && options && options.watchbutton"
                 small
-                class="program-action-button program-action-button-watch"
+                class="program-action-button tt-watch-button"
                 :elevation="1"
                 title="視聴予約"
                 @click.stop="pgReserve(item, true)">
@@ -401,6 +416,8 @@
             </div>
         </v-list-item-content>
     </v-list-item>
+    <v-divider></v-divider>
+    </div>
     </div>
 
 
@@ -431,7 +448,7 @@
                 v-else-if="item.StartD && item.EndD && item.StartD.getTime() <= nowTime() && nowTime() < item.EndD.getTime()"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="録画停止"
                 @click.stop="pgStop(item.ID)">
@@ -441,7 +458,7 @@
                 v-else-if="!item.Complete"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="予約削除"
                 @click.stop="pgDelete(item.ID)">
@@ -450,7 +467,7 @@
                 <v-btn
                 v-if="!item.IsRec && options && options.watchbutton"
                 small
-                class="program-action-button program-action-button-watch"
+                class="program-action-button tt-watch-button"
                 :elevation="1"
                 title="視聴予約"
                 @click.stop="pgReserve(item, true)">
@@ -497,7 +514,7 @@
                 v-else-if="item.StartD && item.EndD && item.StartD.getTime() <= nowTime() && nowTime() < item.EndD.getTime()"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="録画停止"
                 @click.stop="pgStop(item.ID)">
@@ -507,7 +524,7 @@
                 v-else-if="!item.Complete"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="予約削除"
                 @click.stop="pgDelete(item.ID)">
@@ -516,7 +533,7 @@
                 <v-btn
                 v-if="!item.IsRec && options && options.watchbutton"
                 small
-                class="program-action-button program-action-button-watch"
+                class="program-action-button tt-watch-button"
                 :elevation="1"
                 title="視聴予約"
                 @click.stop="pgReserve(item, true)">
@@ -562,7 +579,7 @@
                 v-else-if="item.StartD && item.EndD && item.StartD.getTime() <= nowTime() && nowTime() < item.EndD.getTime()"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="録画停止"
                 @click.stop="pgStop(item.ID)">
@@ -572,7 +589,7 @@
                 v-else-if="!item.Complete"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="予約削除"
                 @click.stop="pgDelete(item.ID)">
@@ -581,7 +598,7 @@
                 <v-btn
                 v-if="!item.IsRec && options && options.watchbutton"
                 small
-                class="program-action-button program-action-button-watch"
+                class="program-action-button tt-watch-button"
                 :elevation="1"
                 title="視聴予約"
                 @click.stop="pgReserve(item, true)">
@@ -628,7 +645,7 @@
                 v-else-if="item.StartD && item.EndD && item.StartD.getTime() <= nowTime() && nowTime() < item.EndD.getTime()"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="録画停止"
                 @click.stop="pgStop(item.ID)">
@@ -638,7 +655,7 @@
                 v-else-if="!item.Complete"
                 small
                 class="program-action-button program-action-button-reserved"
-                :class="{ 'program-action-button-watch': item.IsWatch }"
+                :class="{ 'tt-watch-button': item.IsWatch }"
                 :elevation="1"
                 title="予約削除"
                 @click.stop="pgDelete(item.ID)">
@@ -647,7 +664,7 @@
                 <v-btn
                 v-if="!item.IsRec && options && options.watchbutton"
                 small
-                class="program-action-button program-action-button-watch"
+                class="program-action-button tt-watch-button"
                 :elevation="1"
                 title="視聴予約"
                 @click.stop="pgReserve(item, true)">
@@ -681,6 +698,7 @@ import axios from 'axios';
 export default {
   name: 'SideNavigation',
   props: [
+    'compact',
     'api',
     'schedule',
     'timetable',
@@ -703,17 +721,18 @@ export default {
         feature3: [],
         feature4: [],
         stickyResizeObserver: null,
+        genreSection: 'new',
         genres: [
-            { name: "ニュース／報道", code: 0 },
-            { name: "スポーツ", code: 1 },
-            { name: "情報／ワイドショー", code: 2 },
-            { name: "ドラマ", code: 3 },
-            { name: "音楽", code: 4 },
-            { name: "バラエティ", code: 5 },
-            { name: "映画", code: 6 },
-            { name: "アニメ／特撮", code: 7 },
-            { name: "ドキュメンタリー／教養", code: 8 },
-            { name: "劇場／公演", code: 9 },
+            { name: "ニュース／報道", code: 0, jumpLabel: "ニュース" },
+            { name: "スポーツ", code: 1, jumpLabel: "スポーツ" },
+            { name: "情報／ワイドショー", code: 2, jumpLabel: "情報" },
+            { name: "ドラマ", code: 3, jumpLabel: "ドラマ" },
+            { name: "音楽", code: 4, jumpLabel: "音楽" },
+            { name: "バラエティ", code: 5, jumpLabel: "バラエティ" },
+            { name: "映画", code: 6, jumpLabel: "映画" },
+            { name: "アニメ／特撮", code: 7, jumpLabel: "アニメ" },
+            { name: "ドキュメンタリー／教養", code: 8, jumpLabel: "教養" },
+            { name: "劇場／公演", code: 9, jumpLabel: "公演" },
             { name: "趣味／教育", code: 10 },
             { name: "拡張（拡張用フラグ）／予備", code: 11 },
             { name: "その他", code: -1 }
@@ -731,7 +750,16 @@ export default {
     },
     firstprogramGroups() {
       return this.getGroups(this.firstprogram);
-    }
+    },
+    freeprogramGroups() {
+      return this.getGroups(this.freeprogram);
+    },
+    genreJumpButtons() {
+      return this.genres.filter(genre => genre.jumpLabel);
+    },
+    visibleGenreCodes() {
+      return new Set(this[this.genreSection + 'programGroups'].map(group => group.code));
+    },
   },
 
   methods: {
@@ -766,6 +794,7 @@ export default {
         });
         if (filtered.length > 0) {
           groups.push({
+            code: genre.code,
             name: genre.name,
             programs: filtered
           });
@@ -785,20 +814,57 @@ export default {
             return;
         }
 
-        const container = this.getScrollContainer(target);
-        if (!container) {
-            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        this.scrollToProgramGroup(target.closest('.program-section') || target, '--program-jump-offset');
+    },
+
+    scrollToGenre(code) {
+        const section = this.$el.querySelector(`[data-genre-section="${this.genreSection}"]`);
+        const target = section && section.querySelector(`[data-genre-code="${code}"]`);
+        if (target) {
+            this.updateStickyOffsets();
+            this.scrollToProgramGroup(target, '--program-subheader-offset');
+        }
+    },
+
+    scrollToProgramGroup(target, offsetProperty) {
+        const container = this._genreScrollContainer;
+        if (!container || !container.clientHeight) return;
+        const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+
+        const offset = this.getStickyPixelValue(offsetProperty);
+        const containerRect = container.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        const top = container.scrollTop + targetRect.top - containerRect.top - container.clientTop - offset;
+        const maxTop = container.scrollHeight - container.clientHeight;
+        this._genreSectionAtBottom = top > maxTop
+            ? target.closest('[data-genre-section]')?.dataset.genreSection
+            : null;
+        container.scrollTo({ top, behavior });
+        this.updateGenreSection();
+    },
+
+    updateGenreSection() {
+        const container = this._genreScrollContainer;
+        if (!container || !container.clientHeight) return;
+        const rect = container.getBoundingClientRect();
+        const top = rect.top + container.clientTop + this.getStickyPixelValue('--program-jump-offset');
+        const atBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 1;
+        if (container.scrollTop < this._lastGenreScrollTop - 1) this._genreSectionAtBottom = null;
+        this._lastGenreScrollTop = container.scrollTop;
+        // スクロール末尾で見出しが上端に届かない場合は、ジャンプ先の欄を使う。
+        if (atBottom && this._genreSectionAtBottom) {
+            this.genreSection = this._genreSectionAtBottom;
             return;
         }
-
-        const anchor = target.closest('.program-section') || target;
-        const offset = this.getStickyPixelValue('--program-jump-offset');
-        const containerRect = container.getBoundingClientRect();
-        const targetRect = anchor.getBoundingClientRect();
-        container.scrollTo({
-            top: container.scrollTop + targetRect.top - containerRect.top - offset,
-            behavior: 'smooth'
-        });
+        let section = 'new';
+        for (const group of this.$el.querySelectorAll('[data-genre-section]')) {
+            const groupTop = group.getBoundingClientRect().top;
+            if (groupTop <= top + 1 || (atBottom && container.scrollTop > 0 &&
+                groupTop < rect.bottom && group.querySelector('[data-genre-code]'))) {
+                section = group.dataset.genreSection;
+            }
+        }
+        this.genreSection = section;
     },
 
     bcastChange(b) {
@@ -828,18 +894,7 @@ export default {
         const headerOffset = programHeader ? programHeader.offsetHeight : 0;
         this.$el.style.setProperty('--program-jump-offset', jumpOffset + 'px');
         this.$el.style.setProperty('--program-subheader-offset', (jumpOffset + headerOffset) + 'px');
-    },
-
-    getScrollContainer(el) {
-        let parent = el.parentElement;
-        while (parent && parent !== document.body) {
-            const style = window.getComputedStyle(parent);
-            if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && parent.scrollHeight > parent.clientHeight) {
-                return parent;
-            }
-            parent = parent.parentElement;
-        }
-        return document.scrollingElement || document.documentElement;
+        this.updateGenreSection();
     },
 
     renderNew(so, dt) {
@@ -1030,6 +1085,8 @@ export default {
       this.label = label;
   },
   mounted() {
+    this._genreScrollContainer = this.$el.closest('[data-sidebar-scroll]');
+    this._genreScrollContainer?.addEventListener('scroll', this.updateGenreSection, { passive: true });
     this.$nextTick(this.updateStickyOffsets);
     if (typeof ResizeObserver !== 'undefined') {
         this.stickyResizeObserver = new ResizeObserver(this.updateStickyOffsets);
@@ -1042,6 +1099,9 @@ export default {
     this.$nextTick(this.updateStickyOffsets);
   },
   destroyed() {
+    if (this._genreScrollContainer) {
+        this._genreScrollContainer.removeEventListener('scroll', this.updateGenreSection);
+    }
     if (this.stickyResizeObserver) {
         this.stickyResizeObserver.disconnect();
         this.stickyResizeObserver = null;
@@ -1070,6 +1130,14 @@ export default {
     transition-delay: 0.5s;
 }
 
+.side-navigation--compact .program-item .program-actions {
+    max-height: none;
+    margin-top: 4px;
+    visibility: visible;
+    flex-wrap: wrap;
+    transition: none;
+}
+
 .program-action-button {
     height: 24px !important;
     min-width: 80px !important;
@@ -1091,11 +1159,6 @@ export default {
     color: #fff !important;
 }
 
-.program-action-button-watch {
-    background-color: var(--tt-watch-button, #f5d77af0) !important;
-    color: var(--app-text, #323232) !important;
-}
-
 .program-jump-buttons {
     position: sticky;
     top: 0;
@@ -1107,9 +1170,43 @@ export default {
     background-color: var(--app-surface, #fff);
 }
 
-.program-jump-button {
+.program-jump-button.v-btn {
+    --jump-button-top: #fafbfc;
+    --jump-button-bottom: #e9edf0;
+    --jump-button-border: #c8cfd6;
+    --jump-button-text: #435461;
+    --jump-button-disabled: #f1f3f5;
+    --jump-button-disabled-text: #7b8792;
     min-width: 0 !important;
     padding: 0 4px !important;
+    border: 1px solid var(--jump-button-border);
+    letter-spacing: 0;
+}
+
+.program-jump-button.theme--dark {
+    --jump-button-top: #35414d;
+    --jump-button-bottom: #2a343e;
+    --jump-button-border: #4c5b69;
+    --jump-button-text: #d7e0e8;
+    --jump-button-disabled: #252e37;
+    --jump-button-disabled-text: #94a3b1;
+}
+
+.program-jump-button.v-btn:not(.v-btn--disabled) {
+    background-image: linear-gradient(180deg, var(--jump-button-top), var(--jump-button-bottom));
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.16);
+    color: var(--jump-button-text);
+}
+
+.program-jump-button.v-btn.v-btn--disabled {
+    background-color: var(--jump-button-disabled) !important;
+    border-color: transparent;
+    color: var(--jump-button-disabled-text) !important;
+}
+
+.program-jump-button:focus-visible {
+    outline: 2px solid var(--app-link, #566f85);
+    outline-offset: -3px;
 }
 
 .program-section,

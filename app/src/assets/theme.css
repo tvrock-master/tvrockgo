@@ -3,6 +3,7 @@
 :root[data-color-scheme="dark"] {
   --app-surface: #202932;
   --app-surface-soft: #27323d;
+  --app-table-stripe: #273039;
   --app-text: #e0e7ed;
   --app-text-secondary: #b5c2ce;
   --app-border: #455360;
@@ -26,12 +27,22 @@
   --tt-description: #87949f;
   --tt-hour-background: #2c344b;
   --tt-hour-text: #c2c7df;
+  --tt-axis-surface: #29333e;
+  --tt-axis-border: #43515f;
+  --tt-axis-text: #c6d2dd;
+  --tt-axis-label: #3a4a59;
+  --tt-axis-nav-top: #2b3640;
+  --tt-axis-nav-bottom: #242e38;
   --tt-station-background: #2f527c;
   --tt-popup: #26323e;
   --tt-blank: #252e3b;
   --tt-record-button: #854850;
   --tt-watch-button: #71602e;
   --tt-action-button: #395b82;
+}
+
+.table-stripe-row:nth-child(even of .table-stripe-row):not(:hover) {
+  background-color: var(--app-table-stripe, #f8f8f8);
 }
 
 :where(:root[data-color-scheme="dark"]) .theme--dark.v-application { background: #171f27; color: var(--app-text); }

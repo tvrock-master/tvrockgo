@@ -16,7 +16,7 @@
         <tr
         v-for="item,key in station.tsall"
         :key="key"
-        :class="item.View ? '' : 'servicesetting-off'"
+        :class="item.View ? 'table-stripe-row' : 'servicesetting-off'"
         >
           <td class="servicesetting-name-column">
               <v-switch
@@ -53,7 +53,7 @@
         <tr
         v-for="item,key in station.bsall"
         :key="key"
-        :class="item.View ? '' : 'servicesetting-off'"
+        :class="item.View ? 'table-stripe-row' : 'servicesetting-off'"
         >
           <td class="servicesetting-name-column">
               <v-switch
@@ -90,7 +90,7 @@
         <tr
         v-for="item,key in station.cs"
         :key="key"
-        :class="item.View ? '' : 'servicesetting-off'"
+        :class="item.View ? 'table-stripe-row' : 'servicesetting-off'"
         >
           <td class="servicesetting-name-column">
               <v-switch
@@ -127,7 +127,7 @@
         <tr
         v-for="item,key in station.os"
         :key="key"
-        :class="item.View ? '' : 'servicesetting-off'"
+        :class="item.View ? 'table-stripe-row' : 'servicesetting-off'"
         >
           <td class="servicesetting-name-column">
               <v-switch

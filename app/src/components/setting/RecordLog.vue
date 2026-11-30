@@ -129,7 +129,7 @@
         if (this.hasErrors(item)) {
           return 'record-log-warning';
         }
-        return 'record-log-complete';
+        return 'table-stripe-row';
       },
 
       statusIcon(item) {
@@ -175,10 +175,6 @@
 
 .record-log-table ::v-deep tbody tr {
   cursor: pointer;
-}
-
-.record-log-complete {
-  background-color: var(--app-surface-soft, rgb(245, 248, 252));
 }
 
 .record-log-warning {

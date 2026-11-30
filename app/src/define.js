@@ -19,6 +19,14 @@ module.exports = {
 
     WEEKW: ['日','月','火','水','木','金','土'],
 
+    MAIN_TAB_TIMETABLE: 0,
+    MAIN_TAB_SCHEDULE: 1,
+    MAIN_TAB_SEARCH: 2,
+    MAIN_TAB_KEYWORD: 3,
+    MAIN_TAB_DEVICE: 4,
+    MAIN_TAB_SETTING: 5,
+    MAIN_TAB_TEST: 6,
+
     DBOOT_OFF: 0,
     DBOOT_TYPE_WATCH: 1,
     DBOOT_TYPE_RECORDER: 2,

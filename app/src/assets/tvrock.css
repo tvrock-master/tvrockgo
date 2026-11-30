@@ -1,5 +1,6 @@
     /* 内容が収まる画面では、Vuetify既定の常時スクロールバーを出さない。 */
     html { overflow-y: auto; }
+    html:has(.tab-side-dialog[open]) { overflow-y: hidden; }
 
     .tt1 {
         table-layout: fixed;
@@ -315,8 +316,10 @@
         cursor: pointer;
     }
 
-    label.tt-watch-button {
-        background: var(--tt-watch-button, #f5d77af0);
+    label.tt-watch-button,
+    .v-btn.v-btn--has-bg.tt-watch-button {
+        background-color: var(--tt-watch-button, #f5d77af0) !important;
+        color: var(--app-text, #323232) !important;
     }
 
     label.ctlbtn2 {
@@ -383,9 +386,42 @@ div.tt1 { border: solid var(--tt-border, rgb(208, 208, 237)); border-width: 1px 
     word-break: normal;
 }
 .tt1 .tt-program-grid > [class^="hstk"] {
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
+    background: var(--tt-axis-surface, #f2f4f6);
+    border-color: var(--tt-axis-border, #cdd5dc);
+    color: var(--tt-axis-text, #485966);
+}
+.tt-hour-label {
+    display: block;
+    height: 21px;
+    max-height: 100%;
+    overflow: hidden;
+    background: var(--tt-axis-label, #dce4ea);
+    border-bottom: 1px solid var(--tt-axis-border, #cdd5dc);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 20px;
+}
+.tt1 .tt-grid-header > .hstkn {
+    position: relative;
+    background: linear-gradient(180deg, var(--tt-axis-nav-top, #f7f8f9), var(--tt-axis-nav-bottom, #ebeff2));
+    border-color: var(--tt-axis-border, #cdd5dc);
+}
+.tt-hour-nav {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--tt-axis-text, #485966);
+    font-size: 19px;
+    line-height: 1;
+    cursor: pointer;
+}
+.tt-hour-nav:hover {
+    background: var(--tt-axis-label, #dce4ea);
+}
+.tt-hour-nav:focus-visible {
+    outline: 2px solid var(--app-link, #566f85);
+    outline-offset: -2px;
 }
 /* hiddenはstickyのスクロール基準を番組枠に変えるため、clipで枠外だけを切る。 */
 .tt-program-grid > [data-caption-key] { overflow: clip; cursor: pointer; }
@@ -511,4 +547,55 @@ div.pdt.pdt-watch {
 .tt1 .tt-program-grid > [data-watch="true"],
 .tt1 .tt-program-grid > [data-watch="true"]::after {
     border-color: #d5af3c;
+}
+
+.reservation-switch {
+    --reservation-switch-track: #d1d6da;
+    --reservation-switch-thumb: #687680;
+    --reservation-switch-border: #77838d;
+    --reservation-switch-track-on: #687783;
+    --reservation-switch-thumb-on: #f4f6f7;
+    --reservation-switch-thumb-offset: 7px;
+}
+.reservation-switch.theme--dark {
+    --reservation-switch-track: #515b65;
+    --reservation-switch-thumb: #aeb9c3;
+    --reservation-switch-border: #82909b;
+    --reservation-switch-track-on: #718391;
+    --reservation-switch-thumb-on: #edf0f3;
+}
+.reservation-switch.v-input--is-dirty {
+    --reservation-switch-track: var(--reservation-switch-track-on);
+    --reservation-switch-thumb: var(--reservation-switch-thumb-on);
+    --reservation-switch-thumb-offset: 21px;
+}
+.reservation-switch,
+.reservation-switch .v-input__control,
+.reservation-switch .v-input__slot {
+    min-height: 28px;
+}
+.v-application .reservation-switch.v-input--dense .v-input--switch__track {
+    inset-inline: 5px auto;
+    top: calc(50% - 7px);
+    width: 28px;
+    height: 14px;
+    border: 1px solid var(--reservation-switch-border);
+    background-color: var(--reservation-switch-track);
+    opacity: 1;
+}
+.v-application .reservation-switch.v-input--switch.v-input--dense .v-input--switch__thumb {
+    position: absolute;
+    inset-inline-start: var(--reservation-switch-thumb-offset);
+    top: calc(50% - 5px);
+    width: 10px;
+    height: 10px;
+    background-color: var(--reservation-switch-thumb);
+    transform: none;
+}
+.reservation-switch .v-input--selection-controls__ripple {
+    color: var(--reservation-switch-border) !important;
+}
+.reservation-switch input:focus-visible ~ .v-input--switch__track {
+    outline: 2px solid var(--app-link, #566f85);
+    outline-offset: 2px;
 }

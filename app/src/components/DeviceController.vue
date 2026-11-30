@@ -7,7 +7,7 @@
         <v-btn class="device-pinned-btn mx-1 my-1" width="120"
           :title="(options.devconpin || {})[item.ID] ? '展開する' : '折りたたむ'"
           :aria-label="item.ID + ((options.devconpin || {})[item.ID] ? 'を展開する' : 'を折りたたむ')"
-          :aria-expanded="!(options.devconpin || {})[item.ID]"
+          :aria-expanded="(options.devconpin || {})[item.ID] ? 'false' : 'true'"
           @click="(options.devconpin || {})[item.ID] ? devconPin(item.ID) : pinDevice(item.ID)" outlined>
           <v-icon left>
             {{ (options.devconpin || {})[item.ID] ? 'mdi-chevron-down' : 'mdi-chevron-up' }}
@@ -579,7 +579,31 @@
 }
 
 .device-pinned-btn.v-btn--outlined {
-  border-color: #9e9e9e !important;
+  --device-button-finish: linear-gradient(180deg, #515d68 0%, #414c56 47%, #303944 49%, #394551 100%);
+  --device-button-edge: #65727d;
+  --device-button-highlight: rgba(255, 255, 255, 0.18);
+  --device-button-ink: #f0f4f8;
+  color: var(--device-button-ink);
+  border-color: var(--device-button-edge);
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 2px, rgba(255, 255, 255, 0.05) 2px 3px),
+    var(--device-button-finish);
+  box-shadow:
+    inset 0 1px var(--device-button-highlight),
+    inset 0 -1px rgba(0, 0, 0, 0.22),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.device-pinned-btn.v-btn--outlined[aria-expanded="true"] {
+  --device-button-finish: linear-gradient(180deg, #f6f9fc 0%, #dce3ea 47%, #b1bdc8 49%, #d0d9e2 100%);
+  --device-button-edge: #8596a4;
+  --device-button-highlight: rgba(255, 255, 255, 0.85);
+  --device-button-ink: #24313b;
+}
+
+.device-pinned-btn.v-btn--outlined:focus-visible {
+  outline: 2px solid var(--app-link, #245ba0);
+  outline-offset: 2px;
 }
 
 .device-pinned-btn span {

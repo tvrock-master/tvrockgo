@@ -2,6 +2,7 @@ package tvrock
 
 import (
 	"log"
+	"slices"
 	"time"
 )
 
@@ -17,10 +18,6 @@ type fetchProgramScheduleRange struct {
 	End   time.Time
 }
 
-// isInFetchProgramScheduleHours は現在時刻が設定された
-// フェッチ実行時間帯の範囲内にあるかどうかを返します。
-// 将来の実行枠を特定する際スケジュールの範囲は現在時刻に合わせて切り詰められるため、
-// その開始時刻（Start）を使って設定された時間帯が有効かどうかを判定することはできません。
 func isInFetchProgramScheduleHours(now time.Time, hours []int) bool {
 	for _, hour := range hours {
 		if hour == now.Hour() {
@@ -56,26 +53,37 @@ func InitializeFetchProgramScheduler() error {
 }
 
 func (p *Scheduler) UpdateFetchProgramSchedules(now time.Time) error {
+	if err := p.ensureFetchProgramSchedules(now); err != nil {
+		return err
+	}
+	p.UpdateScheduler()
+	return p.AddAllKeywordReserveSchedules()
+}
+
+func (p *Scheduler) ensureFetchProgramSchedules(now time.Time) error {
+	p.muFetchProgram.Lock()
+	defer p.muFetchProgram.Unlock()
+
 	if err := serviceContext().Err(); err != nil {
 		return err
 	}
 
-	if err := p.DeleteFetchProgramSchedules(now); err != nil {
-		return err
+	hours := configure.FetchProgram.ScheduleHours
+	inFetchHours := isInFetchProgramScheduleHours(now, hours)
+	// 時間帯内は再起動前の予約と、この時間帯ですでに取得した結果を再利用する。
+	if !inFetchHours {
+		if err := p.DeleteFetchProgramSchedules(now); err != nil {
+			return err
+		}
 	}
 
-	ranges := getFetchProgramScheduleRanges(now, configure.FetchProgram.ScheduleHours)
+	ranges := getFetchProgramScheduleRanges(now, hours)
 	if len(ranges) == 0 {
-		p.UpdateScheduler()
-		return p.AddAllKeywordReserveSchedules()
+		return nil
 	}
 
-	// 設定された取得時間帯の間は、空き枠を探して新たな取得予約を作らない。
-	// ranges の Start は now で切り詰められるため、境界時刻では now == Start となり、
-	// その範囲だけを使った判定では時間帯内と見なせない。
-	if isInFetchProgramScheduleHours(now, configure.FetchProgram.ScheduleHours) {
-		p.UpdateScheduler()
-		return p.AddAllKeywordReserveSchedules()
+	if inFetchHours {
+		ranges = ranges[:1]
 	}
 
 	end := ranges[len(ranges)-1].End
@@ -86,6 +94,10 @@ func (p *Scheduler) UpdateFetchProgramSchedules(now time.Time) error {
 
 	adds := []*RecordingSchedule{}
 	for _, rg := range ranges {
+		start := rg.Start
+		if start.Before(now) {
+			start = now
+		}
 		for _, target := range fetchProgramScheduleTargets {
 			if err := serviceContext().Err(); err != nil {
 				return err
@@ -112,7 +124,7 @@ func (p *Scheduler) UpdateFetchProgramSchedules(now time.Time) error {
 				continue
 			}
 
-			rs, ok := p.FindFetchProgramScheduleSlot(rg.Start, rg.End, sid, target, append(schedules, adds...))
+			rs, ok := p.FindFetchProgramScheduleSlot(start, rg.End, sid, target, append(schedules, adds...))
 			if !ok {
 				log.Printf("info: 番組情報取得の対象が見つかりません %s", target.CustomComID)
 				continue
@@ -122,14 +134,10 @@ func (p *Scheduler) UpdateFetchProgramSchedules(now time.Time) error {
 	}
 
 	if len(adds) == 0 {
-		p.UpdateScheduler()
-	} else if _, err := p.Insert(0, adds...); err != nil {
-		return err
-	} else {
-		p.UpdateScheduler()
+		return nil
 	}
-
-	return p.AddAllKeywordReserveSchedules()
+	_, err = p.Insert(CurrentSlot, adds...)
+	return err
 }
 
 func getFetchProgramScheduleRanges(now time.Time, hours []int) []fetchProgramScheduleRange {
@@ -158,7 +166,7 @@ func getFetchProgramScheduleRanges(now time.Time, hours []int) []fetchProgramSch
 			}
 			start := day.Add(time.Duration(hour) * time.Hour)
 			end := start.Add(time.Hour)
-			if end.After(now) && start.Before(windowEnd) {
+			if start.Before(windowEnd) {
 				raw = append(raw, fetchProgramScheduleRange{Start: start, End: end})
 			}
 		}
@@ -170,7 +178,9 @@ func getFetchProgramScheduleRanges(now time.Time, hours []int) []fetchProgramSch
 	ranges := []fetchProgramScheduleRange{}
 	cur := raw[0]
 	for i := 1; i < len(raw); i++ {
-		if !raw[i].Start.After(cur.End) {
+		// 終日有効な設定では、一日の取得結果を翌日へ持ち越さない。
+		nextDay := len(selected) == 24 && raw[i].Start.Hour() == 0
+		if !nextDay && !raw[i].Start.After(cur.End) {
 			if raw[i].End.After(cur.End) {
 				cur.End = raw[i].End
 			}
@@ -184,14 +194,11 @@ func getFetchProgramScheduleRanges(now time.Time, hours []int) []fetchProgramSch
 	return ranges
 }
 
-func appendClippedFetchProgramScheduleRange(ranges []fetchProgramScheduleRange, rg fetchProgramScheduleRange, start, end time.Time) []fetchProgramScheduleRange {
-	if rg.Start.Before(start) {
-		rg.Start = start
-	}
+func appendClippedFetchProgramScheduleRange(ranges []fetchProgramScheduleRange, rg fetchProgramScheduleRange, now, end time.Time) []fetchProgramScheduleRange {
 	if rg.End.After(end) {
 		rg.End = end
 	}
-	if rg.Start.Before(rg.End) {
+	if rg.End.After(now) && rg.Start.Before(rg.End) {
 		ranges = append(ranges, rg)
 	}
 	return ranges
@@ -263,7 +270,7 @@ func (p *Scheduler) shouldKeepFetchProgramSchedule(sch *RecordingSchedule, now i
 
 func hasFetchProgramScheduleInRange(customComID string, schedules []*RecordingSchedule, start, end time.Time, now int64) bool {
 	for _, sch := range schedules {
-		if sch.CustomComID != customComID || !sch.Validate || now > sch.EndTime+sch.TailTime {
+		if sch.CustomComID != customComID || !sch.Validate || (!sch.Complete && now >= sch.EndTime+sch.TailTime) {
 			continue
 		}
 		if rangesOverlap(start.Unix(), end.Unix(), sch.StartTime, sch.EndTime+sch.TailTime) {
@@ -278,13 +285,19 @@ func rangesOverlap(aStart, aEnd, bStart, bEnd int64) bool {
 }
 
 func (p *Scheduler) FindFetchProgramScheduleSlot(now, end time.Time, sid uint, target fetchProgramScheduleTarget, schedules []*RecordingSchedule) (*RecordingSchedule, bool) {
+	duration := time.Duration(configure.FetchProgram.ScheduleDuration) * time.Second
+	step := time.Duration(configure.FetchProgram.SearchStep) * time.Second
+	if duration <= 0 || step <= 0 {
+		log.Println("error: 番組情報取得の予約時間と検索間隔は正の値が必要です")
+		return nil, false
+	}
 	order, err := station.GetFetchProgramDeviceIDOrderList(sid)
 	if err != nil {
 		log.Println("error: 優先デバイスリストの取得に失敗しました", err)
 		return nil, false
 	}
 
-	for start := now; !start.Add(time.Duration(configure.FetchProgram.ScheduleDuration) * time.Second).After(end); start = start.Add(time.Duration(configure.FetchProgram.SearchStep) * time.Second) {
+	for start := now; !start.Add(duration).After(end); start = start.Add(step) {
 		for i := range len(order) {
 			rs := p.New()
 			rs.Title = target.Title
@@ -295,7 +308,7 @@ func (p *Scheduler) FindFetchProgramScheduleSlot(now, end time.Time, sid uint, t
 			rs.IdleTime = 30
 			rs.ReadyTime = 15
 			rs.StartTime = start.Unix()
-			rs.EndTime = start.Add(time.Duration(configure.FetchProgram.ScheduleDuration) * time.Second).Unix()
+			rs.EndTime = start.Add(duration).Unix()
 			rs.Sid = sid
 
 			dupe := false
@@ -406,17 +419,31 @@ func (p *Station) GetNumFetchStation(tsp TuningSpace) int {
 	return n
 }
 
-func (p *Scheduler) AddFetchProgramSchedulesImmediately(now time.Time) error {
+func (p *Scheduler) AddFetchProgramSchedulesImmediately(now time.Time) ([]uint64, error) {
+	ids, err := p.insertImmediateFetchProgramSchedules(now)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.ApplyScheduleUpdate(); err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+func (p *Scheduler) insertImmediateFetchProgramSchedules(now time.Time) ([]uint64, error) {
+	p.muFetchProgram.Lock()
+	defer p.muFetchProgram.Unlock()
+
 	horizon := 24 * time.Hour
 	schedules, err := p.GetSchedules(0, now.Add(-24*time.Hour), now.Add(horizon), MaxScheduleBuffer)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	adds := []*RecordingSchedule{}
 	for _, target := range fetchProgramScheduleTargets {
 		if err := serviceContext().Err(); err != nil {
-			return err
+			return nil, err
 		}
 		if (target.TuningSpace == TuningSpaceTS && !configure.FetchProgram.ScheduleTS) ||
 			(target.TuningSpace == TuningSpaceBS && !configure.FetchProgram.ScheduleBS) ||
@@ -448,13 +475,65 @@ func (p *Scheduler) AddFetchProgramSchedulesImmediately(now time.Time) error {
 		adds = append(adds, rs)
 	}
 
-	if len(adds) > 0 {
-		if _, err := p.Insert(0, adds...); err != nil {
-			return err
-		}
+	if len(adds) == 0 {
+		return []uint64{}, nil
 	}
 
-	return p.ApplyScheduleUpdate()
+	return p.insertSchedules(CurrentSlot, adds...)
+}
+
+type fetchProgramStatusResult struct {
+	Status           string `json:"status"`
+	WaitMilliseconds int64  `json:"waitMilliseconds,omitempty"`
+}
+
+func (p *Scheduler) fetchProgramStatus(ids []uint64, now time.Time) (fetchProgramStatusResult, error) {
+	booting := false
+	for _, job := range tasks.GetArray() {
+		job.RLock()
+		fetch := slices.Contains(fetchProgramCustomComIDs, job.CustomComID)
+		state := job.getStatus()
+		job.RUnlock()
+		if !fetch {
+			continue
+		}
+		if state == JobRecordStart {
+			return fetchProgramStatusResult{Status: "running"}, nil
+		}
+		booting = booting || state == JobBoot
+	}
+	if booting {
+		return fetchProgramStatusResult{Status: "pending"}, nil
+	}
+	if len(ids) == 0 {
+		return fetchProgramStatusResult{Status: "idle"}, nil
+	}
+
+	finished := false
+	var deadline time.Time
+	for _, id := range ids {
+		sch, err := p.GetRecordingSchedule(CurrentSlot, id)
+		if err != nil {
+			return fetchProgramStatusResult{}, err
+		}
+		if sch == nil || !slices.Contains(fetchProgramCustomComIDs, sch.CustomComID) {
+			continue
+		}
+		if sch.Complete {
+			finished = true
+			continue
+		}
+		if end := time.Unix(sch.EndTime+sch.TailTime, 0); sch.Validate && end.After(deadline) {
+			deadline = end
+		}
+	}
+	if deadline.After(now) {
+		return fetchProgramStatusResult{Status: "pending", WaitMilliseconds: deadline.Sub(now).Milliseconds() + 1}, nil
+	}
+	if finished {
+		return fetchProgramStatusResult{Status: "finished"}, nil
+	}
+	return fetchProgramStatusResult{Status: "unavailable"}, nil
 }
 
 func (p *Scheduler) ApplyScheduleUpdate() error {

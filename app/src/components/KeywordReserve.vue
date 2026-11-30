@@ -48,20 +48,17 @@
         </tr>
         <tr
           :key="item.id"
-          :class="item.validate ? '' : 'keywordreserve-off'"
+          :class="item.validate ? 'table-stripe-row' : 'keywordreserve-off'"
           class="keywordreserve-row"
           @click="selectResults(item)"
         >
           <td @click.stop>
-            <v-switch
-              :input-value="item.validate"
+            <ReservationSwitch
+              :value="item.validate"
               :label="label.DEBUG ? ''+item.id : ''"
-              class="keywordreserve-switch ma-0 pa-0"
-              dense
-              hide-details
-              @change="changeValidate(item)"
-            >
-            </v-switch>
+              aria-label="キーワード予約を有効にする"
+              :request-change="validate => changeValidate(item.id, validate)"
+            />
           </td>
           <td class="keywordreserve-text" :title="item.title">{{ item.title }}</td>
           <td class="keywordreserve-text" :title="item.content">{{ item.content }}</td>
@@ -286,11 +283,13 @@ import axios from 'axios'
 import label from '../define.js';
 import utility from '../utility.js';
 import ConfirmDialog from './ConfirmDialog.vue';
+import ReservationSwitch from './ReservationSwitch.vue';
 
 export default {
   name: "KeywordReserve",
   components: {
     ConfirmDialog,
+      ReservationSwitch,
   },
   props: [
     'api',
@@ -397,7 +396,7 @@ export default {
     weekMaskToList: utility.weekMaskToList,
     weekListToMask: utility.weekListToMask,
     updateKeywordReserve() {
-      axios.get(this.api.keyword+'/0').then(res => {
+      return axios.get(this.api.keyword+'/0').then(res => {
         this.keywordReserves = res.data;
 
         this.keywordReserves.sort((a,b) => {
@@ -411,14 +410,29 @@ export default {
       });
     },
 
-    changeValidate(item) {
-      let val = Object.assign({}, item);
-      val.validate = !val.validate;
-      axios.put(this.api.keyword, JSON.stringify(val)).then(() => {
-        this.updateKeywordReserve();
-      }).catch(err => {
+    async changeValidate(id, validate) {
+      let item = this.keywordReserves.find(entry => entry.id === id);
+      if (!item || !!item.validate === validate) return;
+      if (!validate) {
+        const dialog = this.$refs.confirmDialog;
+        if (dialog.visible) return;
+        const confirmed = await dialog.open({
+          title: 'キーワード予約の無効化',
+          message: `「${item.title || item.content || 'このキーワード'}」の予約を無効にしますか？`,
+          okText: '無効にする',
+        });
+        if (!confirmed) return;
+        item = this.keywordReserves.find(entry => entry.id === id);
+        if (!item || !item.validate) return;
+      }
+
+      try {
+        await axios.put(this.api.keyword, JSON.stringify({ ...item, validate }));
+        this.$set(item, 'validate', validate);
+        await this.updateKeywordReserve();
+      } catch (err) {
         utility.err(`request keyword reserve error: ${err}`);
-      });
+      }
     },
 
     toggleDetail(id) {
@@ -591,15 +605,6 @@ export default {
   padding-top: 2px;
   padding-bottom: 2px;
   line-height: 1.25;
-}
-
-.keywordreserve-switch {
-  min-height: 28px;
-}
-
-.keywordreserve-switch ::v-deep .v-input__control,
-.keywordreserve-switch ::v-deep .v-input__slot {
-  min-height: 28px;
 }
 
 .keywordreserve-off {

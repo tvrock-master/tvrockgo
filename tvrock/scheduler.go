@@ -82,6 +82,7 @@ type Scheduler struct {
 	sync.RWMutex
 	muKeywordReserve  sync.Mutex                  // stage 2: キーワード予約の並列実行を防止する
 	muEventRelay      sync.Mutex                  // デバイス間におけるリレーの検索および挿入を直列化する
+	muFetchProgram    sync.Mutex                  // 番組情報取得の予約確認と登録を直列化する
 	deviceMu          sync.Mutex                  // デバイスの取得に伴う割り当ての永続化を直列化する
 	deviceAssignments map[uint64]deviceAssignment // Scheduler.RWMutexによって保護されている
 }
@@ -151,13 +152,18 @@ func (p *RecordingSchedule) NormalizeExitMode() {
 }
 
 func (p *Scheduler) Insert(no int, rs ...*RecordingSchedule) (int, error) {
-	count := 0
+	ids, err := p.insertSchedules(no, rs...)
+	return len(ids), err
+}
 
+func (p *Scheduler) insertSchedules(no int, rs ...*RecordingSchedule) ([]uint64, error) {
 	tx, err := p.db.GetData(no).Begin()
 	if err != nil {
-		return count, err
+		return nil, err
 	}
+	defer tx.Rollback()
 
+	ids := make([]uint64, 0, len(rs))
 	for _, v := range rs {
 		v.NormalizeExitMode()
 
@@ -198,142 +204,67 @@ func (p *Scheduler) Insert(no int, rs ...*RecordingSchedule) (int, error) {
 		)
 
 		if err != nil {
-			tx.Rollback()
-			return count, err
+			return ids, err
 		}
 
-		affected, err := res.RowsAffected()
+		id, err := res.LastInsertId()
 		if err != nil {
-			tx.Rollback()
-			return count, err
+			return ids, err
 		}
-
-		count += int(affected)
+		ids = append(ids, uint64(id))
 	}
 
-	return count, tx.Commit()
+	return ids, tx.Commit()
 }
 
 func (p *Scheduler) Update(no int, rs *RecordingSchedule) error {
-	p.deviceMu.Lock()
-	defer p.deviceMu.Unlock()
-
-	if err := p.preserveDeviceAssignment(no, rs); err != nil {
-		return err
-	}
-	rs.NormalizeExitMode()
-
-	tx, err := p.db.GetData(no).Begin()
-	if err != nil {
-		return err
-	}
-
-	_, err = tx.Exec(
-		`UPDATE schedule SET deviceid=?,title=?,customcomid=?,filename=?,`+
-			`validate=?,watchonly=?,recordonly=?,shutdown=?,complete=?,epgfollow=?,autoselect=?,`+
-			`starttime=?,endtime=?,idletime=?,readytime=?,tailtime=?,lastupdate=?,`+
-			`sid=?,eid=?,searchid=?,priority=?,exitmode=?,no=?,errors=? WHERE id=?`,
-
-		rs.DeviceID,
-		rs.Title,
-		rs.CustomComID,
-		rs.FileName,
-
-		boolToInt(rs.Validate),
-		boolToInt(rs.WatchOnly),
-		boolToInt(rs.RecordOnly),
-		boolToInt(rs.ShutDown),
-		boolToInt(rs.Complete),
-		boolToInt(rs.EpgFollow),
-		boolToInt(rs.AutoSelect),
-
-		rs.StartTime,
-		rs.EndTime,
-		rs.IdleTime,
-		rs.ReadyTime,
-		rs.TailTime,
-		rs.LastUpdate,
-
-		rs.Sid,
-		rs.Eid,
-		rs.SearchID,
-		rs.Priority,
-		rs.ExitMode,
-		rs.No,
-		rs.Errors,
-
-		rs.ID,
-	)
-
-	if err != nil {
-		tx.Rollback()
-		return err
-	}
-
-	return tx.Commit()
+	return p.UpdateSchedules(no, rs)
 }
 
 func (p *Scheduler) UpdateSchedules(no int, rs ...*RecordingSchedule) error {
+	return p.updateReservationSchedules(no, rs,
+		`UPDATE schedule SET deviceid=CASE WHEN complete=0 THEN ? ELSE deviceid END,`+
+			`title=?,customcomid=?,validate=?,watchonly=?,recordonly=?,shutdown=?,epgfollow=?,autoselect=?,`+
+			`starttime=?,endtime=?,idletime=?,readytime=?,tailtime=?,lastupdate=?,`+
+			`sid=?,eid=?,searchid=?,priority=?,exitmode=?,no=? WHERE id=?`,
+		func(v *RecordingSchedule) []any {
+			v.NormalizeExitMode()
+			return []any{v.DeviceID, v.Title, v.CustomComID, boolToInt(v.Validate),
+				boolToInt(v.WatchOnly), boolToInt(v.RecordOnly), boolToInt(v.ShutDown),
+				boolToInt(v.EpgFollow), boolToInt(v.AutoSelect), v.StartTime, v.EndTime,
+				v.IdleTime, v.ReadyTime, v.TailTime, v.LastUpdate, v.Sid, v.Eid,
+				v.SearchID, v.Priority, v.ExitMode, v.No, v.ID}
+		})
+}
+
+func (p *Scheduler) updateReservationSchedules(no int, rs []*RecordingSchedule, query string, args func(*RecordingSchedule) []any) error {
 	p.deviceMu.Lock()
 	defer p.deviceMu.Unlock()
-	return p.updateSchedulesLocked(no, rs...)
+	return p.updateReservationSchedulesLocked(no, rs, query, args)
 }
 
 // トランザクションがコミットされるまでdeviceMuを保持しておく必要がある
-func (p *Scheduler) updateSchedulesLocked(no int, rs ...*RecordingSchedule) error {
+func (p *Scheduler) updateReservationSchedulesLocked(no int, rs []*RecordingSchedule, query string, args func(*RecordingSchedule) []any) error {
 	for _, sch := range rs {
 		if err := p.preserveDeviceAssignment(no, sch); err != nil {
 			return err
 		}
 	}
+	return p.writeScheduleBatch(no, rs, query, args)
+}
 
+func (p *Scheduler) writeScheduleBatch(no int, rs []*RecordingSchedule, query string, args func(*RecordingSchedule) []any) error {
+	if len(rs) == 0 {
+		return nil
+	}
 	tx, err := p.db.GetData(no).Begin()
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
 
 	for _, v := range rs {
-		v.NormalizeExitMode()
-
-		_, err := tx.Exec(
-			`UPDATE schedule SET deviceid=?,title=?,customcomid=?,filename=?,`+
-				`validate=?,watchonly=?,recordonly=?,shutdown=?,complete=?,epgfollow=?,autoselect=?,`+
-				`starttime=?,endtime=?,idletime=?,readytime=?,tailtime=?,lastupdate=?,`+
-				`sid=?,eid=?,searchid=?,priority=?,exitmode=?,no=?,errors=? WHERE id=?`,
-
-			v.DeviceID,
-			v.Title,
-			v.CustomComID,
-			v.FileName,
-
-			boolToInt(v.Validate),
-			boolToInt(v.WatchOnly),
-			boolToInt(v.RecordOnly),
-			boolToInt(v.ShutDown),
-			boolToInt(v.Complete),
-			boolToInt(v.EpgFollow),
-			boolToInt(v.AutoSelect),
-
-			v.StartTime,
-			v.EndTime,
-			v.IdleTime,
-			v.ReadyTime,
-			v.TailTime,
-			v.LastUpdate,
-
-			v.Sid,
-			v.Eid,
-			v.SearchID,
-			v.Priority,
-			v.ExitMode,
-			v.No,
-			v.Errors,
-
-			v.ID,
-		)
-
-		if err != nil {
-			tx.Rollback()
+		if _, err := tx.Exec(query, args(v)...); err != nil {
 			return err
 		}
 	}
@@ -359,6 +290,14 @@ func (p *Scheduler) DeleteBySearchID(no int, searchID uint) error {
 
 func (p *Scheduler) Complete(no int, id uint64) error {
 	_, err := p.db.GetData(no).Exec(`UPDATE schedule SET complete=1 WHERE id=?`, id)
+	return err
+}
+
+func (p *Scheduler) completeRecording(no int, id uint64, deviceID string) error {
+	_, err := p.db.GetData(no).Exec(
+		`UPDATE schedule SET complete=1,deviceid=COALESCE(NULLIF(?, ''),deviceid) WHERE id=? AND validate=1`,
+		deviceID, id,
+	)
 	return err
 }
 
@@ -1004,7 +943,10 @@ func (p *Scheduler) ScheduleUpdateAndOrder(rs []*RecordingSchedule) ([]*Recordin
 
 	upd := p.DistributeOrder(rs, Now().Unix())
 
-	if err := p.updateSchedulesLocked(CurrentSlot, upd...); err != nil {
+	if err := p.updateReservationSchedulesLocked(CurrentSlot, upd,
+		`UPDATE schedule SET deviceid=? WHERE id=? AND complete=0`,
+		func(v *RecordingSchedule) []any { return []any{v.DeviceID, v.ID} },
+	); err != nil {
 		log.Println("error: スケジュールの更新に失敗しました", err, upd)
 		return nil, err
 	}
@@ -1053,7 +995,10 @@ func (p *Scheduler) EpgFollow(rs []*RecordingSchedule) ([]*RecordingSchedule, er
 		}
 	}
 
-	if err := p.UpdateSchedules(CurrentSlot, upd...); err != nil {
+	if err := p.writeScheduleBatch(CurrentSlot, upd,
+		`UPDATE schedule SET title=?,starttime=?,endtime=? WHERE id=?`,
+		func(v *RecordingSchedule) []any { return []any{v.Title, v.StartTime, v.EndTime, v.ID} },
+	); err != nil {
 		log.Println("error: 番組情報の更新に失敗しました", err, upd)
 		return rs, err
 	}
@@ -1163,6 +1108,14 @@ func (p *Scheduler) ExecScheduler() {
 	p.waitForStartupDevices(ctx, 3*time.Second)
 	if ctx.Err() != nil {
 		return
+	}
+
+	// 起動時の予約読み込みより先に、取得時間帯に不足している予約を補う。
+	now := Now()
+	if isInFetchProgramScheduleHours(now, configure.FetchProgram.ScheduleHours) {
+		if err := p.ensureFetchProgramSchedules(now); err != nil && ctx.Err() == nil {
+			log.Println("error: 起動時に番組情報取得スケジュールを補えません", err)
+		}
 	}
 
 	log.Printf("info: スケジューラーの起動")

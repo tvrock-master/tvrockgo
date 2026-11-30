@@ -225,7 +225,7 @@ async function main() {
       check(!window.pgClick && !window.tvpWeekly, 'global handlers are released');
       // 実際の親の取得処理と子の先読みをつなぎ、停止中に要求が循環しないか確認する。
       const requests = [];
-      const network = { delay: 0 };
+      const network = { delay: 0, failures: 0 };
       let weeklyBase = 0;
       const hoverProgram = { ...program, Start: start + 3600, End: start + 5400, Content: '検証本文'.repeat(200) };
       const fakeAxios = { put: async (_, params) => {
@@ -235,6 +235,10 @@ async function main() {
         }
         if (requests.length > 30) throw new Error('runaway timetable requests');
         if (network.delay) await new Promise(resolve => setTimeout(resolve, network.delay));
+        if (network.failures > 0) {
+          network.failures--;
+          throw new Error('temporary timetable request failure');
+        }
         const dayPrograms = {};
         for (let day = 0; day < 7; day++) {
           const dayStart = params.start + day * 86400;
@@ -273,7 +277,7 @@ async function main() {
             weekly: false, broadcast: 1, sideselection: false, stationsplitscroll: false, guidetype: 3 },
           station: { ...station, viewTS: 1 } }),
         methods: { updateTvProgram: parent.methods.updateTvProgram, extendTimeTable: parent.methods.extendTimeTable,
-          redrawTT(opt) { if (opt) this.options = opt; this.updateTvProgram(!!opt); } },
+          redrawTT: parent.methods.redrawTT },
         template: '<v-app><TimeTable ref="table" :timetable="timetable" :options="options" :station="station" :schedule="schedule" :api="api" @redrawtt="redrawTT" @extendtt="extendTimeTable" @timechange="options.current = $event" /></v-app>',
       }).$mount(mountPoint);
       await frame();
@@ -463,6 +467,38 @@ async function main() {
       assert(boundary.requested > 0 && boundary.visible >= boundary.start && boundary.visible < boundary.end &&
         boundary.scrollTop < boundary.maxScroll - 100 && !boundary.reset,
         'reaching the bottom loads programs and restores room to continue scrolling: ' + JSON.stringify(boundary));
+    }
+    for (const distance of [0, 8 * 3600]) {
+      const attempted = await page.evaluate(distance => {
+        const { live, requests, network } = window.timetableInteractionTest;
+        const table = live.$refs.table;
+        const body = table.$refs.programScrollBody;
+        const target = live.timetable.End + distance;
+        if (distance === 0) {
+          const bodyTop = body.getBoundingClientRect().top;
+          const cell = [...body.querySelectorAll('[data-caption-key]')].find(element => {
+            const rect = element.getBoundingClientRect();
+            return rect.top >= bodyTop && rect.bottom <= bodyTop + body.clientHeight;
+          });
+          if (!cell) throw new Error('expected a visible program before scrolling');
+          cell.click();
+          if (!table.expandedProgramCell) throw new Error('expected open program details before scrolling');
+        }
+        requests.length = 0;
+        network.failures = 1;
+        body.scrollTop = table.programGridTop(body) +
+          (target - live.timetable.Start) * table.renderedPixelsPerMinute / 60;
+        return live.timetable.Start + (body.scrollTop - table.programGridTop(body)) * 60 / table.renderedPixelsPerMinute;
+      }, distance);
+      await page.waitForFunction(time => {
+        const { live, requests, network } = window.timetableInteractionTest;
+        const table = live.$refs.table;
+        const program = live.timetable.Tvp[10].find(item => item.Start <= time && time < item.End);
+        return network.failures === 0 && requests.length >= 2 && !table.resetProgramScrollOnRender &&
+          table.renderedStart === live.timetable.Start && table.renderedEnd === live.timetable.End && program &&
+          table.$el.querySelector('[data-caption-key="' + program.Sid + '_' + program.Eid + '_' + program.Start + '"]');
+      }, attempted, { timeout: 3000 });
+      await page.waitForTimeout(250);
     }
     await page.evaluate(() => window.timetableInteractionTest.live.$destroy());
     assert.deepStrictEqual(errors, []);
